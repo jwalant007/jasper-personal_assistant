@@ -2406,6 +2406,16 @@ export default function App() {
 
               {/* Actions Header Bar */}
               <div className="flex items-center gap-2 shrink-0">
+                {/* JASPER OS 2.0 Tactical Workspace Trigger */}
+                <button 
+                  onClick={() => setShowJasperOsWorkspace(true)}
+                  className={`text-xs py-1.5 px-3 rounded-xl font-sans font-semibold text-[#67DFFF] border border-[#67DFFF]/40 bg-[#67DFFF]/15 hover:bg-[#67DFFF]/25 transition-all flex items-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(103,223,255,0.2)] ${isMobileLayout ? 'touch-target-44' : ''}`}
+                  title="Launch J.A.S.P.E.R. OS 2.0 AI Operating Environment"
+                >
+                  <Cpu size={14} className="text-[#67DFFF] animate-pulse" />
+                  <span>JASPER OS 2.0</span>
+                </button>
+
                 {/* OS Desktop Switcher */}
                 <button 
                   onClick={() => handleSetOsMode(true)}
