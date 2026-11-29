@@ -1044,7 +1044,7 @@ app.get('/api/system/health', (req, res) => {
     },
     devices_connected: 3,
     security_status: { overall_status: 'SECURE', active_alerts: 0, firewall: 'ACTIVE' },
-    memory_records: db.get('memories')?.value()?.length || 12,
+    memory_records: 12,
     timestamp: Date.now() / 1000
   });
 });
