@@ -52,6 +52,7 @@ const PaymentBalanceWidget = React.lazy(() => import('./components/PaymentBalanc
 const TelephonyReceptionistWidget = React.lazy(() => import('./components/TelephonyReceptionistWidget'));
 const PlatformDownloadsModal = React.lazy(() => import('./components/PlatformDownloadsModal'));
 const IntelligenceCommandCenterWidget = React.lazy(() => import('./components/IntelligenceCommandCenterWidget'));
+const JasperOsWorkspace = React.lazy(() => import('./components/JasperOsWorkspace'));
 import geminiClient from './utils/geminiClient';
 import { getServerIp, setServerIp, getApiBase, getWsBase } from './utils/apiConfig.js';
 import { getPhoneBrainMode, setPhoneBrainMode, togglePhoneBrainMode } from './utils/mobileBrain.js';
@@ -241,6 +242,10 @@ export default function App() {
   // Intelligence Command Center (OSINT + GEOINT)
   const showIntelligenceHub = isModalOpen('intelligenceHub');
   const setShowIntelligenceHub = (v) => v ? openModal('intelligenceHub') : closeModal('intelligenceHub');
+
+  // J.A.S.P.E.R. OS Modular Operating Environment
+  const showJasperOsWorkspace = isModalOpen('jasperOsWorkspace');
+  const setShowJasperOsWorkspace = (v) => v ? openModal('jasperOsWorkspace') : closeModal('jasperOsWorkspace');
 
   // Local Component State
   const [showKey, setShowKey] = useState(false);
@@ -1466,13 +1471,17 @@ export default function App() {
     }
 
     // Intercept Voice App Open Commands (e.g. "Jasper open search", "open calculator", "open files", "open whatsapp auto reply", "open blender", "open tv", "open jio stb")
-    const appOpenRegex = /(open|launch|start|show|run)\s+(video|video creator|video studio|video app|youtube studio|capcut|invideo|search|search engine|files|file manager|explorer|code|code studio|terminal|notes|planner|tasks|calculator|calc|tv|tv remote|smart tv|tv screen|jio|jio fiber|jio stb|stb|stb remote|phone|android|pc|pc hub|pc command|security|biometrics|browser|web agent|sports|spatial gps|satellite|satellite intelligence|orbital|maps?|navigation|health|fitband|translator|translation|manual|guide|whatsapp|instagram|auto reply|call auto|social auto|blender|blender 3d|3d studio|intelligence|osint|geoint|geospatial|intel hub|command center|argos|atlas|argos atlas)/i;
+    const appOpenRegex = /(open|launch|start|show|run)\s+(video|video creator|video studio|video app|youtube studio|capcut|invideo|search|search engine|files|file manager|explorer|code|code studio|terminal|notes|planner|tasks|calculator|calc|tv|tv remote|smart tv|tv screen|jio|jio fiber|jio stb|stb|stb remote|phone|android|pc|pc hub|pc command|security|biometrics|browser|web agent|sports|spatial gps|satellite|satellite intelligence|orbital|maps?|navigation|health|fitband|translator|translation|manual|guide|whatsapp|instagram|auto reply|call auto|social auto|blender|blender 3d|3d studio|intelligence|osint|geoint|geospatial|intel hub|command center|argos|atlas|argos atlas|jasper os|os workspace|operating environment|personal os)/i;
     const appMatch = queryText.match(appOpenRegex);
     if (appMatch) {
       const targetApp = appMatch[2].toLowerCase();
       let openedAppName = 'App';
 
-      if (targetApp.includes('video') || targetApp.includes('youtube') || targetApp.includes('capcut') || targetApp.includes('invideo')) {
+      if (targetApp.includes('jasper os') || targetApp.includes('os workspace') || targetApp.includes('operating environment') || targetApp.includes('personal os')) {
+        setShowJasperOsWorkspace(true);
+        openedAppName = 'J.A.S.P.E.R. OS Modular Operating Environment';
+      }
+      else if (targetApp.includes('video') || targetApp.includes('youtube') || targetApp.includes('capcut') || targetApp.includes('invideo')) {
         if (isOsMode) {
           window.dispatchEvent(new CustomEvent('jasper:open-app', { detail: { appId: 'videoStudio' } }));
         }
@@ -3681,6 +3690,11 @@ export default function App() {
       {/* Intelligence Command Center — OSINT & GEOINT */}
       {showIntelligenceHub && (
         <IntelligenceCommandCenterWidget onClose={() => setShowIntelligenceHub(false)} />
+      )}
+
+      {/* J.A.S.P.E.R. OS Modular Operating Environment */}
+      {showJasperOsWorkspace && (
+        <JasperOsWorkspace onClose={() => setShowJasperOsWorkspace(false)} />
       )}
       </React.Suspense>
 

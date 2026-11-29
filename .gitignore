@@ -64,3 +64,7 @@ server/data/blender/
 # WhatsApp Web session authentication & cache
 .wwebjs_auth/
 .wwebjs_cache/
+
+# Local backups and private databases
+backups/
+database/data/

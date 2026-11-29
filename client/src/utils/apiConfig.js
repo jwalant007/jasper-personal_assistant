@@ -26,35 +26,15 @@ export function isElectronApp() {
 
 export function getServerIp() {
   let saved = localStorage.getItem('jasper_server_ip');
-  // Clear any old expired ngrok or outdated IP values from localStorage
-  if (saved && (saved.includes('ngrok') || saved.trim() === '192.168.29.132' || saved.trim() === '192.168.1.100')) {
+  // Clear any old expired ngrok or outdated IP values or localhost from localStorage
+  if (saved && (saved.includes('ngrok') || saved.trim() === '192.168.29.132' || saved.trim() === '192.168.1.100' || saved.trim() === 'localhost')) {
     localStorage.removeItem('jasper_server_ip');
     saved = null;
   }
   if (saved && saved.trim()) return saved.trim();
 
-  // If running as Windows Desktop EXE (Electron), default to localhost (where local server + Chrome live)
-  if (isElectronApp()) {
-    return 'localhost';
-  }
-
-  // If running as native Android APK, default directly to Render Cloud
-  if (isCapacitorNative()) {
-    return RENDER_CLOUD_HOST;
-  }
-
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    // If hosted on Render or cloud domain
-    if (host && host !== 'capacitor' && host !== 'localhost' && host !== '127.0.0.1') {
-      return host;
-    }
-    // If local dev environment (Vite running on localhost:5173)
-    if (host === 'localhost' || host === '127.0.0.1') {
-      return 'localhost';
-    }
-  }
-  return DEFAULT_SERVER_IP;
+  // Connected to Render Cloud 24/7 Production instance
+  return RENDER_CLOUD_HOST;
 }
 
 export function setServerIp(ip) {

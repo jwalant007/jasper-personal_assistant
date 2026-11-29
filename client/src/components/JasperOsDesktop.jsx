@@ -46,6 +46,7 @@ const JasperCodeStudioApp = React.lazy(() => import('./JasperCodeStudioApp'));
 const JasperNotesPlannerApp = React.lazy(() => import('./JasperNotesPlannerApp'));
 const JasperCalculatorApp = React.lazy(() => import('./JasperCalculatorApp'));
 const JasperAgentHubWidget = React.lazy(() => import('./JasperAgentHubWidget'));
+const JasperOsWorkspace = React.lazy(() => import('./JasperOsWorkspace'));
 const BlenderStudioModal = React.lazy(() => import('./BlenderStudioModal'));
 const HolographicAnswerModal = React.lazy(() => import('./HolographicAnswerModal'));
 const PhoneSentinelWidget = React.lazy(() => import('./PhoneSentinelWidget'));
@@ -118,7 +119,8 @@ const JASPER_OS_APPS_REGISTRY = [
   { id: 'aiCostSentinel', title: 'LLM Token & Cloud Burn Sentinel', category: 'AI & Intelligence', icon: Zap, component: AiCostSentinelWidget, defaultSize: { w: 740, h: 540 } },
   { id: 'habitMatrix', title: 'Gamified Habit & Quest Matrix', category: 'Productivity & Tools', icon: Trophy, component: HabitMatrixWidget, defaultSize: { w: 780, h: 560 } },
   { id: 'intelligenceHub', title: 'OSINT & Geospatial Intelligence', category: 'AI & Intelligence', icon: Globe, component: (props) => <IntelligenceCommandCenterWidget onClose={props.onClose} />, defaultSize: { w: 1200, h: 760 } },
-  { id: 'argosAtlas', title: 'ARGOS ATLAS Geospatial Intelligence', category: 'AI & Intelligence', icon: Globe, component: (props) => <MapsWidget {...props} initialTab="argos" />, defaultSize: { w: 900, h: 650 } }
+  { id: 'argosAtlas', title: 'ARGOS ATLAS Geospatial Intelligence', category: 'AI & Intelligence', icon: Globe, component: (props) => <MapsWidget {...props} initialTab="argos" />, defaultSize: { w: 900, h: 650 } },
+  { id: 'jasperOsWorkspace', title: 'J.A.S.P.E.R. OS Operating Environment', category: 'AI & Intelligence', icon: Globe, component: (props) => <JasperOsWorkspace onClose={props.onClose} />, defaultSize: { w: 1240, h: 800 } }
 ];
 
 /**
@@ -989,6 +991,7 @@ export default function JasperOsDesktop({ onToggleClassicMode, jasperState = 'id
     let appId = rawAppId;
     if (rawAppId === 'maps' || rawAppId === 'satelliteIntel') appId = 'spatialGps';
     if (rawAppId === 'argos' || rawAppId === 'atlas') appId = 'argosAtlas';
+    if (rawAppId === 'jasperOs' || rawAppId === 'osWorkspace' || rawAppId === 'environment') appId = 'jasperOsWorkspace';
     if (rawAppId === 'blenderStudio') appId = 'hologramStudio';
     if (rawAppId === 'video' || rawAppId === 'youtube' || rawAppId === 'videoCreator' || rawAppId === 'videoStudioApp') appId = 'videoStudio';
     if (!openWindows[appId]) {
@@ -1003,6 +1006,7 @@ export default function JasperOsDesktop({ onToggleClassicMode, jasperState = 'id
     let winId = rawWinId;
     if (rawWinId === 'maps' || rawWinId === 'satelliteIntel') winId = 'spatialGps';
     if (rawWinId === 'argos' || rawWinId === 'atlas') winId = 'argosAtlas';
+    if (rawWinId === 'jasperOs' || rawWinId === 'osWorkspace' || rawWinId === 'environment') winId = 'jasperOsWorkspace';
     if (rawWinId === 'blenderStudio') winId = 'hologramStudio';
     if (rawWinId === 'video' || rawWinId === 'youtube' || rawWinId === 'videoCreator' || rawWinId === 'videoStudioApp') winId = 'videoStudio';
     if (openWindows[winId]) {
