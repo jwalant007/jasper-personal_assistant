@@ -1035,6 +1035,8 @@ export default function JasperOsDesktop({ onToggleClassicMode, jasperState = 'id
 
   // Ubuntu GNOME Dock Pinned Apps Registry
   const UBUNTU_PINNED_APP_IDS = useMemo(() => [
+    'jasperOsWorkspace',
+    'argosAtlas',
     'fileManager',
     'jasperBrowser',
     'smartHome',
@@ -1783,7 +1785,33 @@ export default function JasperOsDesktop({ onToggleClassicMode, jasperState = 'id
       {/* 6. UBUNTU DESKTOP CANVAS & SHORTCUTS (Top-7 Left-16) */}
       <div className="fixed top-7 left-16 right-0 bottom-0 overflow-hidden pointer-events-auto z-10">
         {/* Ubuntu Desktop Shortcuts (Top Left) */}
-        <div className="absolute top-6 left-6 flex flex-col gap-5 z-10 select-none">
+        <div className="absolute top-6 left-6 flex flex-col gap-4 z-10 select-none">
+          {/* JASPER OS 2.0 Operating Environment */}
+          <button
+            onDoubleClick={() => launchApp('jasperOsWorkspace')}
+            onClick={() => launchApp('jasperOsWorkspace')}
+            className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer group w-20 text-center"
+            title="J.A.S.P.E.R. OS 2.0 AI Operating Environment"
+          >
+            <div className="p-2.5 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-700 text-white shadow-[0_0_15px_rgba(6,182,212,0.4)] group-hover:scale-105 transition-transform">
+              <Cpu className="w-7 h-7 text-cyan-200 animate-pulse" />
+            </div>
+            <span className="text-xs font-semibold text-cyan-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">JASPER OS</span>
+          </button>
+
+          {/* ARGOS ATLAS Intelligence Command Center */}
+          <button
+            onDoubleClick={() => launchApp('argosAtlas')}
+            onClick={() => launchApp('argosAtlas')}
+            className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer group w-20 text-center"
+            title="ARGOS ATLAS OSINT & Satellite Intelligence"
+          >
+            <div className="p-2.5 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-800 text-white shadow-[0_0_15px_rgba(20,184,166,0.35)] group-hover:scale-105 transition-transform">
+              <Globe className="w-7 h-7 text-teal-200" />
+            </div>
+            <span className="text-xs font-semibold text-teal-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">ARGOS ATLAS</span>
+          </button>
+
           {/* Home / Files */}
           <button
             onDoubleClick={() => launchApp('fileManager')}
