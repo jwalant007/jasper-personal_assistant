@@ -1,0 +1,635 @@
+import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import {
+  Box, Brain, Compass, Cpu, HardDrive, Home, Lock, Menu, Mic,
+  Palette, Radio, Search, Settings, Shield, Terminal, X, Bell,
+  ChevronRight
+} from 'lucide-react';
+import { getApiBase } from '../../utils/apiConfig';
+import {
+  AGENT_META,
+  OS3_TOOLS_REGISTRY,
+  SHARED_SYSTEM_COMPONENTS
+} from './agentRegistry';
+import Os3HomeView from './Os3HomeView';
+import Os3AgentWorkspace from './Os3AgentWorkspace';
+import {
+  Os3CreativeStudioView,
+  Os3ThreeDStudioView,
+  Os3ArgosAtlasView
+} from './Os3StudioViews';
+import Os3SettingsView from './Os3SettingsView';
+import PermissionGateModal from './PermissionGateModal';
+
+const { MemoryDashboardWidget, JasperFileManagerApp } = SHARED_SYSTEM_COMPONENTS;
+
+// Exact 10-Item OS 3.0 Main Navigation Structure
+const NAV_ITEMS = [
+  { id: 'home', label: 'HOME', icon: Home, group: 'core' },
+  { id: 'automation', label: 'AUTOMATION', icon: Terminal, group: 'agents', accent: 'text-sky-400' },
+  { id: 'intelligence', label: 'INTELLIGENCE', icon: Brain, group: 'agents', accent: 'text-violet-400' },
+  { id: 'sentinel', label: 'SENTINEL', icon: Shield, group: 'agents', accent: 'text-emerald-400' },
+  { id: 'creative', label: 'CREATIVE STUDIO', icon: Palette, group: 'studios', accent: 'text-violet-300' },
+  { id: 'studio3d', label: '3D STUDIO', icon: Box, group: 'studios', accent: 'text-cyan-400' },
+  { id: 'atlas', label: 'ARGOS ATLAS', icon: Compass, group: 'studios', accent: 'text-emerald-300' },
+  { id: 'memory', label: 'MEMORY', icon: Brain, group: 'system' },
+  { id: 'files', label: 'FILE EXPLORER', icon: HardDrive, group: 'system' },
+  { id: 'settings', label: 'SETTINGS', icon: Settings, group: 'system' }
+];
+
+export default function JasperOs3Shell({
+  jasperState = 'idle',
+  onMicClick,
+  onOpenVoiceRoom,
+  onFallbackCommand,
+  pastChats = [],
+  pendingAttachments = [],
+  onFilesSelected,
+  onRemoveAttachment,
+  reminders = [],
+  activeEmergency = null,
+  isCloudColdStarting = false,
+  currentUser,
+  onLockSystem,
+  hasFaceProfile = false,
+  onTriggerFaceEnroll,
+  onSpeakBriefing,
+  apiKey,
+  aiProvider,
+  ollamaModel,
+  availableOllamaModels,
+  onSaveAiConfig,
+  currentTheme,
+  setCurrentTheme,
+  onOpenDownloads,
+  onToggleClassicDesktop
+}) {
+  const [activeNav, setActiveNav] = useState('home');
+  const [activeToolId, setActiveToolId] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+
+  // Live Backend State
+  const [osStatus, setOsStatus] = useState(null);
+  const [devices, setDevices] = useState([]);
+  const [activity, setActivity] = useState([]);
+  const [briefing, setBriefing] = useState('');
+  const [handoffPrompt, setHandoffPrompt] = useState('');
+
+  // Orchestration & Permission Gate State
+  const [isOrchestrating, setIsOrchestrating] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState(null);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [os3Feed, setOs3Feed] = useState([]);
+
+  const fetchOsTelemetry = useCallback(async () => {
+    const base = getApiBase();
+    try {
+      const [statusRes, devRes, actRes] = await Promise.allSettled([
+        fetch(`${base}/api/os3/status`).then(r => r.ok ? r.json() : null),
+        fetch(`${base}/api/os3/devices`).then(r => r.ok ? r.json() : null),
+        fetch(`${base}/api/os3/activity?limit=40`).then(r => r.ok ? r.json() : null)
+      ]);
+      if (statusRes.status === 'fulfilled' && statusRes.value?.success) {
+        setOsStatus(statusRes.value);
+      }
+      if (devRes.status === 'fulfilled' && Array.isArray(devRes.value?.devices)) {
+        setDevices(devRes.value.devices);
+      }
+      if (actRes.status === 'fulfilled' && Array.isArray(actRes.value?.activity)) {
+        setActivity(actRes.value.activity);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    fetchOsTelemetry();
+    const timer = setInterval(fetchOsTelemetry, 15000);
+    return () => clearInterval(timer);
+  }, [fetchOsTelemetry]);
+
+  // Fetch optional daily briefing summary
+  useEffect(() => {
+    let active = true;
+    fetch(`${getApiBase()}/api/briefing`)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!active || !data) return;
+        const summary = data.summary || data.briefing || data.text || '';
+        if (typeof summary === 'string' && summary.trim()) {
+          setBriefing(summary.trim().slice(0, 260));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  // Keyboard shortcut: Ctrl+K Command Palette
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen(o => !o);
+      } else if (e.key === 'Escape') {
+        setPaletteOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleNavigate = useCallback((navId) => {
+    setActiveNav(navId);
+    setActiveToolId(null);
+    setMobileMenuOpen(false);
+  }, []);
+
+  const handleLaunchTool = useCallback((agentId, toolId) => {
+    setActiveNav(agentId);
+    setActiveToolId(toolId);
+    setMobileMenuOpen(false);
+  }, []);
+
+  // Central JASPER CORE Orchestration Handler
+  const handleOrchestrate = useCallback(async (message, manualAgent = null, attachments = []) => {
+    const clean = (message || '').trim();
+    if (!clean && (!attachments || attachments.length === 0)) return;
+    setIsOrchestrating(true);
+
+    try {
+      const res = await fetch(`${getApiBase()}/api/os3/orchestrate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: clean || `[Attached ${attachments.length} file(s)]`,
+          manual_agent: manualAgent
+        })
+      });
+
+      // Handle auth requirement transparently by falling back to existing client-side command handler
+      if (res.status === 401) {
+        if (onFallbackCommand) {
+          await onFallbackCommand(clean, attachments);
+        }
+        setOs3Feed(prev => [{
+          id: `local_${Date.now()}`,
+          query: clean,
+          primaryAgent: manualAgent || 'intelligence',
+          involvedAgents: [manualAgent || 'intelligence'],
+          isMultiAgent: false,
+          response: 'Processed via local client intelligence gateway (enter your backend auth token in Settings to enable cloud OS 3.0 multi-agent persistence & permission logging).',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }, ...prev]);
+        return;
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+
+      // Permission gate pause (Level 2/3/4)
+      if (data.status === 'awaiting_confirmation' || data.status === 'awaiting_critical_approval') {
+        setPendingApproval(data);
+        fetchOsTelemetry();
+        return;
+      }
+
+      const entry = {
+        id: data.plan_id || `plan_${Date.now()}`,
+        query: clean,
+        primaryAgent: data.primary_agent || 'intelligence',
+        involvedAgents: data.involved_agents || [data.primary_agent || 'intelligence'],
+        isMultiAgent: Boolean(data.is_multi_agent),
+        response: data.final_response || 'Directive completed.',
+        handoff: data.handoff || null,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+
+      setOs3Feed(prev => [entry, ...prev]);
+
+      if (data.handoff?.prompt) {
+        setHandoffPrompt(data.handoff.prompt);
+      }
+
+      fetchOsTelemetry();
+    } catch (err) {
+      // Graceful honest error + fallback for general chat queries
+      setOs3Feed(prev => [{
+        id: `err_${Date.now()}`,
+        query: clean,
+        primaryAgent: manualAgent || 'intelligence',
+        involvedAgents: [manualAgent || 'intelligence'],
+        isMultiAgent: false,
+        response: `JASPER CORE could not reach the orchestrator endpoint (${err.message}). Verify your backend connection or API key in Settings.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }, ...prev]);
+    } finally {
+      setIsOrchestrating(false);
+    }
+  }, [fetchOsTelemetry, onFallbackCommand]);
+
+  const handleConfirmDecision = async (decision, criticalVerified = false) => {
+    if (!pendingApproval?.confirmation_token) return;
+    setIsConfirming(true);
+    try {
+      const res = await fetch(`${getApiBase()}/api/os3/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: pendingApproval.confirmation_token,
+          decision,
+          critical_verified: criticalVerified
+        })
+      });
+      const data = await res.json();
+      setOs3Feed(prev => [{
+        id: data.plan_id || `conf_${Date.now()}`,
+        query: pendingApproval.final_response?.slice(0, 60) || 'Permission decision',
+        primaryAgent: pendingApproval.primary_agent || 'sentinel',
+        involvedAgents: pendingApproval.involved_agents || ['sentinel'],
+        isMultiAgent: Boolean(pendingApproval.is_multi_agent),
+        response: data.final_response || data.error || 'Decision processed.',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }, ...prev]);
+      setPendingApproval(null);
+      fetchOsTelemetry();
+    } catch (err) {
+      setPendingApproval(null);
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
+  // Merge existing pastChats (from voice/client gateway) with OS 3.0 orchestrated feed
+  const combinedChatFeed = useMemo(() => {
+    const legacyMapped = (pastChats || []).slice(0, 12).map(c => ({
+      id: `legacy_${c.id}`,
+      query: c.query,
+      response: c.response,
+      primaryAgent: 'intelligence',
+      involvedAgents: ['intelligence'],
+      isMultiAgent: false,
+      timestamp: c.timestamp || ''
+    }));
+    return [...os3Feed, ...legacyMapped];
+  }, [os3Feed, pastChats]);
+
+  // Command palette matches
+  const paletteItems = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase();
+    const navResults = NAV_ITEMS.filter(n => !q || n.label.toLowerCase().includes(q)).map(n => ({
+      id: `nav_${n.id}`,
+      title: n.label,
+      subtitle: 'Navigation',
+      icon: n.icon,
+      run: () => { handleNavigate(n.id); setPaletteOpen(false); setPaletteQuery(''); }
+    }));
+    const toolResults = OS3_TOOLS_REGISTRY.filter(t =>
+      !q || t.title.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || t.agent.toLowerCase().includes(q)
+    ).map(t => ({
+      id: `tool_${t.id}`,
+      title: t.title,
+      subtitle: `${AGENT_META[t.agent]?.name || t.agent} · ${t.group}`,
+      icon: t.icon,
+      run: () => { handleLaunchTool(t.agent, t.id); setPaletteOpen(false); setPaletteQuery(''); }
+    }));
+    return [...navResults, ...toolResults].slice(0, 18);
+  }, [paletteQuery, handleNavigate, handleLaunchTool]);
+
+  const activeNavObj = NAV_ITEMS.find(n => n.id === activeNav) || NAV_ITEMS[0];
+
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full">
+      {/* Brand Header */}
+      <div className="px-4 py-4 border-b border-white/[0.06] flex items-center justify-between">
+        <button onClick={() => handleNavigate('home')} className="flex items-center gap-2.5 cursor-pointer text-left">
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500/30 to-violet-500/30 border border-cyan-400/40 flex items-center justify-center">
+            <Cpu size={16} className="text-cyan-300" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold tracking-[0.16em] text-white">J.A.S.P.E.R.</div>
+            <div className="text-[9px] font-mono text-cyan-400/90 tracking-widest">OS 3.0 · CORE</div>
+          </div>
+        </button>
+        <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-1 text-slate-400 hover:text-white cursor-pointer">
+          <X size={18} />
+        </button>
+      </div>
+
+      {/* 10-Item Navigation */}
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+        {NAV_ITEMS.map((item, idx) => {
+          const Icon = item.icon;
+          const active = activeNav === item.id;
+          const showDivider = idx === 1 || idx === 4 || idx === 7;
+          const agentPaused = ['automation', 'intelligence', 'sentinel'].includes(item.id) && osStatus?.agents?.[item.id]?.status === 'paused';
+
+          return (
+            <React.Fragment key={item.id}>
+              {showDivider && <div className="my-2 mx-2 border-t border-white/[0.06]" />}
+              <button
+                onClick={() => handleNavigate(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium tracking-wide transition-all cursor-pointer border ${
+                  active
+                    ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_16px_rgba(56,189,248,0.08)]'
+                    : 'bg-transparent text-slate-400 border-transparent hover:bg-white/[0.04] hover:text-slate-100'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Icon size={15} className={active ? 'text-cyan-300' : (item.accent || 'text-slate-400')} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {['automation', 'intelligence', 'sentinel'].includes(item.id) && (
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${agentPaused ? 'bg-slate-600' : AGENT_META[item.id].dotClass}`} />
+                )}
+              </button>
+            </React.Fragment>
+          );
+        })}
+      </nav>
+
+      {/* Footer Status */}
+      <div className="p-3 border-t border-white/[0.06] space-y-2">
+        <button
+          onClick={() => { setPaletteOpen(true); setMobileMenuOpen(false); }}
+          className="w-full px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] text-slate-400 flex items-center justify-between cursor-pointer"
+        >
+          <span className="flex items-center gap-2"><Search size={12} /> Command Palette</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/40 border border-white/10">Ctrl+K</span>
+        </button>
+        <div className="flex items-center justify-between px-1 text-[10px] font-mono text-slate-500">
+          <span>{osStatus?.environment || 'connecting'}</span>
+          <span className="text-emerald-400">{osStatus ? 'SYNCED' : 'LOCAL'}</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 flex bg-[#070A10] text-slate-100 overflow-hidden font-sans select-none">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-60 shrink-0 flex-col border-r border-white/[0.07] bg-[#0A0E16]/95 backdrop-blur-xl">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-[70] lg:hidden flex">
+          <div className="w-64 max-w-[82vw] h-full bg-[#0A0E16] border-r border-white/[0.1] shadow-2xl">
+            {renderSidebarContent()}
+          </div>
+          <div className="flex-1 bg-black/70 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* Top Command Header */}
+        <header className="h-14 shrink-0 px-4 lg:px-6 border-b border-white/[0.07] bg-[#090D15]/90 backdrop-blur-xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-1.5 rounded-lg text-slate-300 hover:bg-white/[0.06] cursor-pointer">
+              <Menu size={18} />
+            </button>
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              <span className="font-mono text-[10px] text-slate-500 hidden sm:inline">JASPER OS 3.0</span>
+              <ChevronRight size={12} className="text-slate-600 hidden sm:inline" />
+              <span className="font-semibold text-white tracking-wide truncate">{activeNavObj.label}</span>
+            </div>
+          </div>
+
+          {/* Right Header Controls */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Live 3-Agent Status Strip */}
+            <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.03] border border-white/[0.07] text-[10px] font-mono">
+              {['automation', 'intelligence', 'sentinel'].map(id => (
+                <button
+                  key={id}
+                  onClick={() => handleNavigate(id)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-white/[0.06] cursor-pointer text-slate-300"
+                  title={`Open ${AGENT_META[id].fullTitle}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${osStatus?.agents?.[id]?.status === 'paused' ? 'bg-slate-600' : AGENT_META[id].dotClass}`} />
+                  <span className="uppercase">{id.slice(0, 4)}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              onClick={onMicClick}
+              title="Voice activation"
+              className={`p-2 rounded-xl border cursor-pointer transition-colors ${
+                jasperState === 'listening'
+                  ? 'bg-rose-500/20 border-rose-500/40 text-rose-300 animate-pulse'
+                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-cyan-300'
+              }`}
+            >
+              <Mic size={14} />
+            </button>
+
+            <button
+              onClick={onOpenVoiceRoom}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-medium cursor-pointer"
+              title="Real-time audio conversation"
+            >
+              <Radio size={13} /> Voice
+            </button>
+
+            <button
+              onClick={() => setPaletteOpen(true)}
+              className="p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 cursor-pointer"
+              title="Quick Search (Ctrl+K)"
+            >
+              <Search size={14} />
+            </button>
+
+            <button
+              onClick={onLockSystem}
+              className="p-2 rounded-xl bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-500/30 text-slate-300 hover:text-rose-300 cursor-pointer"
+              title="Lock Terminal"
+            >
+              <Lock size={14} />
+            </button>
+
+            {currentUser && (
+              <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-white/[0.08] text-xs text-slate-300">
+                <span>{currentUser.avatar || '👤'}</span>
+                <span className="max-w-[80px] truncate">{currentUser.name}</span>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Scrollable View Stage */}
+        <main className="flex-1 overflow-y-auto px-4 lg:px-6 pt-5 pb-20 lg:pb-6 select-text">
+          <div className="max-w-[1440px] mx-auto">
+            {activeNav === 'home' && (
+              <Os3HomeView
+                osStatus={osStatus}
+                devices={devices}
+                activity={activity}
+                briefing={briefing}
+                jasperState={jasperState}
+                onMicClick={onMicClick}
+                onOpenVoiceRoom={onOpenVoiceRoom}
+                onNavigate={handleNavigate}
+                onLaunchTool={handleLaunchTool}
+                onOrchestrate={handleOrchestrate}
+                isOrchestrating={isOrchestrating}
+                chatFeed={combinedChatFeed}
+                pendingAttachments={pendingAttachments}
+                onFilesSelected={onFilesSelected}
+                onRemoveAttachment={onRemoveAttachment}
+                reminders={reminders}
+                activeEmergency={activeEmergency}
+                isCloudColdStarting={isCloudColdStarting}
+                pendingApprovalCount={osStatus?.permissions?.pendingApprovals || 0}
+                currentUser={currentUser}
+              />
+            )}
+
+            {['automation', 'intelligence', 'sentinel'].includes(activeNav) && (
+              <Os3AgentWorkspace
+                agentId={activeNav}
+                activeToolId={activeToolId}
+                onSelectTool={(id) => setActiveToolId(id)}
+                onClearTool={() => setActiveToolId(null)}
+                activity={activity}
+                osStatus={osStatus}
+                onOrchestrate={handleOrchestrate}
+                isOrchestrating={isOrchestrating}
+                chatFeed={combinedChatFeed}
+                onMicClick={onMicClick}
+                onLockSystem={onLockSystem}
+                hasFaceProfile={hasFaceProfile}
+                onTriggerFaceEnroll={onTriggerFaceEnroll}
+                onSpeakBriefing={onSpeakBriefing}
+                onNavigate={handleNavigate}
+              />
+            )}
+
+            {activeNav === 'creative' && (
+              <Os3CreativeStudioView onClose={() => handleNavigate('home')} handoffPrompt={handoffPrompt} />
+            )}
+
+            {activeNav === 'studio3d' && (
+              <Os3ThreeDStudioView onClose={() => handleNavigate('home')} handoffPrompt={handoffPrompt} />
+            )}
+
+            {activeNav === 'atlas' && (
+              <Os3ArgosAtlasView onClose={() => handleNavigate('home')} />
+            )}
+
+            {activeNav === 'memory' && (
+              <Suspense fallback={<div className="p-10 text-center text-xs text-slate-400 font-mono">Loading Shared Memory...</div>}>
+                <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3 md:p-4">
+                  <MemoryDashboardWidget onClose={() => handleNavigate('home')} />
+                </div>
+              </Suspense>
+            )}
+
+            {activeNav === 'files' && (
+              <Suspense fallback={<div className="p-10 text-center text-xs text-slate-400 font-mono">Loading File Explorer...</div>}>
+                <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3 md:p-4">
+                  <JasperFileManagerApp />
+                </div>
+              </Suspense>
+            )}
+
+            {activeNav === 'settings' && (
+              <Os3SettingsView
+                apiKey={apiKey}
+                aiProvider={aiProvider}
+                ollamaModel={ollamaModel}
+                availableOllamaModels={availableOllamaModels}
+                onSaveAiConfig={onSaveAiConfig}
+                currentTheme={currentTheme}
+                setCurrentTheme={setCurrentTheme}
+                onOpenDownloads={onOpenDownloads}
+                onLockSystem={onLockSystem}
+                onToggleClassicDesktop={onToggleClassicDesktop}
+                onRefreshStatus={fetchOsTelemetry}
+                osStatus={osStatus}
+              />
+            )}
+          </div>
+        </main>
+
+        {/* Mobile Bottom Quick Navigation */}
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 h-14 bg-[#0A0E16]/95 border-t border-white/[0.08] backdrop-blur-xl flex items-center justify-around px-1 z-40">
+          {[
+            { id: 'home', label: 'Home', icon: Home },
+            { id: 'automation', label: 'Auto', icon: Terminal },
+            { id: 'intelligence', label: 'Intel', icon: Brain },
+            { id: 'sentinel', label: 'Sentinel', icon: Shield },
+            { id: 'atlas', label: 'Atlas', icon: Compass }
+          ].map(item => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => handleNavigate(item.id)}
+                className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] cursor-pointer ${
+                  active ? 'text-cyan-300' : 'text-slate-400'
+                }`}
+              >
+                <Icon size={17} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Global Command Palette (Ctrl+K) */}
+      {paletteOpen && (
+        <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[12vh] bg-black/75 backdrop-blur-sm p-4" onClick={() => setPaletteOpen(false)}>
+          <div className="w-full max-w-lg rounded-2xl border border-white/[0.12] bg-[#0D1119] shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5 px-4 py-3 border-b border-white/[0.08]">
+              <Search size={15} className="text-cyan-400" />
+              <input
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                placeholder="Jump to any view, agent, or tool..."
+                className="flex-1 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
+              />
+              <button onClick={() => setPaletteOpen(false)} className="text-slate-400 hover:text-white cursor-pointer"><X size={15} /></button>
+            </div>
+            <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+              {paletteItems.map(item => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={item.run}
+                    className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.06] text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon size={15} className="text-cyan-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-white truncate">{item.title}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{item.subtitle}</div>
+                      </div>
+                    </div>
+                    <ChevronRight size={13} className="text-slate-600 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-Level Permission Gate Modal */}
+      <PermissionGateModal
+        approval={pendingApproval}
+        isSubmitting={isConfirming}
+        onApprove={(criticalVerified) => handleConfirmDecision('approve', criticalVerified)}
+        onDeny={() => handleConfirmDecision('deny', false)}
+      />
+    </div>
+  );
+}

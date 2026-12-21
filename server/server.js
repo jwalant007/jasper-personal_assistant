@@ -1029,22 +1029,43 @@ app.get('/api/osint/wiki-geo', async (req, res) => {
   }
 });
 
-// ─── J.A.S.P.E.R. OS 2.0 MODULAR ARCHITECTURE ENDPOINTS ───────────────────
+// ─── J.A.S.P.E.R. OS 2.0 / 3.0 MODULAR ARCHITECTURE ENDPOINTS ─────────────
+const { createJasperCoreRouter } = require('./jasperCoreRouter');
+
 app.get('/api/system/health', (req, res) => {
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const usedPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
+  let memCount = 0;
+  try {
+    const list = vectorMemory?.getAll ? vectorMemory.getAll(req.userId || 'jwalant') : [];
+    memCount = Array.isArray(list) ? list.length : 0;
+  } catch {}
+  const sandboxStatus = codeSandboxEngine?.getStatus ? codeSandboxEngine.getStatus() : { enabled: false, mode: 'disabled' };
+
   res.json({
     status: 'OPERATIONAL',
     app_name: 'J.A.S.P.E.R. OS',
-    version: '2.0.0-PROD',
-    active_model_provider: process.env.GEMINI_API_KEY ? 'gemini' : 'heuristic-engine',
-    active_model: 'gemini-2.5-flash',
+    version: '3.0.0',
+    active_model_provider: process.env.GEMINI_API_KEY ? 'gemini' : (process.env.OPENAI_API_KEY ? 'openai' : 'local-or-client-key'),
+    active_model: process.env.GEMINI_API_KEY ? 'gemini-2.5-flash' : 'client-configured',
     agents: {
       automation: 'ONLINE',
+      intelligence: 'ONLINE',
+      sentinel: 'ONLINE',
       security: 'ONLINE',
       lifestyle: 'ONLINE'
     },
-    devices_connected: 3,
-    security_status: { overall_status: 'SECURE', active_alerts: 0, firewall: 'ACTIVE' },
-    memory_records: 12,
+    devices_connected: 1,
+    security_status: {
+      overall_status: usedPct > 90 ? 'ELEVATED' : 'SECURE',
+      ram_used_pct: usedPct,
+      sandbox_enabled: Boolean(sandboxStatus.enabled),
+      sandbox_mode: sandboxStatus.mode,
+      active_alerts: 0,
+      firewall: 'ACTIVE'
+    },
+    memory_records: memCount,
     timestamp: Date.now() / 1000
   });
 });
@@ -1223,6 +1244,7 @@ app.use((req, res, next) => {
     '/api/social/wa-pairing-code'
   ];
   if (publicApiPaths.includes(req.path) || 
+      (req.method === 'GET' && (req.path === '/api/os3/status' || req.path === '/api/os3/integrations' || req.path === '/api/os3/devices')) ||
       req.path.startsWith('/api/telephony/inbound') || 
       req.path.startsWith('/api/telephony/owner-gather') || 
       req.path.startsWith('/api/telephony/outbound-twiml')) {
@@ -1260,6 +1282,21 @@ app.use((req, res, next) => {
   req.userId = rawUser ? String(rawUser).trim().toLowerCase() : dbManager.getActiveUserId() || 'jwalant';
   next();
 });
+
+// Mount J.A.S.P.E.R. OS 3.0 Central Coordinator Router (protected by AuthGuard & UserContext)
+app.use('/api/os3', createJasperCoreRouter({
+  agentEngine,
+  dbManager,
+  vectorMemory,
+  codeSandboxEngine,
+  permissionLayer,
+  tvController,
+  phoneController,
+  ollamaBridge,
+  satelliteService,
+  osintService,
+  busyModeEngine
+}));
 
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
