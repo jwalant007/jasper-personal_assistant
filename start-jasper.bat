@@ -1,24 +1,26 @@
 @echo off
-title JASPER AI ASSISTANT - STARTING SYSTEM CORE
+title J.A.S.P.E.R. OS 3.0 - DEV MODE LAUNCHER
 color 0B
 echo =================================================================
-echo             JASPER PERSONALIZED AI ASSISTANT CORE
+echo             J.A.S.P.E.R. OS 3.0 DEVELOPMENT CORE
+echo        JASPER CORE ^| AUTOMATION ^| INTELLIGENCE ^| SENTINEL
 echo =================================================================
 echo.
+
+cd /d "%~dp0"
 
 :: Check for Node.js
 where node >nul 2>nul
 if %errorlevel% neq 0 (
     echo [ERROR] Node.js is not installed or not in system PATH.
-    echo Please install Node.js from https://nodejs.org/ and try again.
+    echo Please install Node.js 20+ from https://nodejs.org/ and try again.
     pause
-    exit /b
+    exit /b 1
 )
 
 :: Check if node_modules exists
 if not exist node_modules (
-    echo [SYSTEM] Initializing dependencies for JASPER...
-    echo [SYSTEM] This might take a couple of minutes...
+    echo [SYSTEM] Initializing dependencies for J.A.S.P.E.R. OS 3.0...
     call npm run install-all
 ) else if not exist server\node_modules (
     echo [SYSTEM] Restoring server dependencies...
@@ -29,8 +31,8 @@ if not exist node_modules (
 )
 
 echo.
-echo [SYSTEM] Starting JASPER Assistant Services...
-echo [SYSTEM] Waking up background modules (Port 5000 Server & Port 5173 Client)...
+echo [SYSTEM] Starting J.A.S.P.E.R. OS 3.0 Services...
+echo [SYSTEM] Launching Backend (Port 3001) and Vite Client (Port 5173)...
 echo.
 call npm start
 pause

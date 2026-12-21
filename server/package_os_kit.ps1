@@ -33,6 +33,9 @@ try {
         "Launch_Cloud_Voice_Assistant.bat",
         "Launch_Telephony_Hub.bat",
         "start-jasper.bat",
+        "start-jasper-os.bat",
+        "start-jasper-os.ps1",
+        "start-jasper-os.sh",
         "start-satellite.bat",
         "build_jasper_linux_iso.ps1",
         "connect_laptops.ps1",
@@ -44,6 +47,7 @@ try {
         "start_global_tunnel.ps1",
         "DEPLOYMENT.md",
         "JASPER_ARCHITECTURE.md",
+        "JASPER_OS_MANUAL.md",
         "JASPER_SECURITY_MODEL.md"
     )
 
