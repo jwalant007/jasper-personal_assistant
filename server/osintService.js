@@ -130,7 +130,36 @@ async function getEnvironmentalData(lat, lon) {
   if (!checkServiceRateLimit('open_meteo')) return { error: 'Rate limit reached.' };
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation,weather_code,surface_pressure,cloud_cover,visibility,uv_index&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=auto&forecast_days=3`;
   const result = await fetchJson(url);
-  if (!result.ok || !result.data) return { error: result.error || 'Environmental data unavailable' };
+  if (!result.ok || !result.data) {
+    // Public fallback (wttr.in) when Open-Meteo is rate-limited on shared cloud IPs
+    const fb = await fetchJson(`https://wttr.in/${encodeURIComponent(`${lat},${lon}`)}?format=j1`, { timeout: 8000 });
+    const cc = fb.ok && fb.data?.current_condition?.[0];
+    if (cc) {
+      return {
+        source: 'wttr.in (Open-Meteo fallback)',
+        sourceUrl: 'https://wttr.in',
+        license: 'Public API',
+        timestamp: new Date().toISOString(),
+        confidence: 'MEDIUM',
+        lat,
+        lon,
+        current: {
+          temperature: Number(cc.temp_C),
+          humidity: Number(cc.humidity),
+          windSpeed: Number(cc.windspeedKmph),
+          windDirection: Number(cc.winddirDegree),
+          precipitation: Number(cc.precipMM),
+          pressure: Number(cc.pressure),
+          cloudCover: Number(cc.cloudcover),
+          visibility: Number(cc.visibility) * 1000,
+          uvIndex: Number(cc.uvIndex),
+          description: cc.weatherDesc?.[0]?.value || 'Observed'
+        },
+        daily: null
+      };
+    }
+    return { error: result.error || 'Environmental data unavailable' };
+  }
   const d = result.data;
   const current = d.current || {};
   return {
@@ -484,26 +513,123 @@ async function searchWikipedia(query) {
 /**
  * Data Source Health Check
  */
+/**
+ * Lightweight reachability check (accepts JSON or plain-text 2xx responses and reports real error/latency)
+ */
+function probeUrl(url, timeoutMs = 8000, redirectsLeft = 2) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    try {
+      const parsed = new URL(url);
+      const lib = parsed.protocol === 'https:' ? https : http;
+      const req = lib.request({
+        hostname: parsed.hostname,
+        port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+        path: parsed.pathname + parsed.search,
+        method: 'GET',
+        headers: {
+          'User-Agent': 'JASPER-OSINT-Intelligence/1.0 (Educational Research Tool)',
+          'Accept': '*/*'
+        },
+        timeout: timeoutMs
+      }, (res) => {
+        if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location && redirectsLeft > 0) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, url).toString();
+          return resolve(probeUrl(nextUrl, timeoutMs, redirectsLeft - 1));
+        }
+        let body = '';
+        res.on('data', (chunk) => {
+          if (body.length < 4096) body += chunk;
+        });
+        res.on('end', () => {
+          const latencyMs = Date.now() - start;
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            resolve({ ok: true, status: res.statusCode, latencyMs, body });
+          } else {
+            resolve({ ok: false, status: res.statusCode, latencyMs, error: `HTTP ${res.statusCode}` });
+          }
+        });
+      });
+      req.on('error', (e) => resolve({ ok: false, latencyMs: Date.now() - start, error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ ok: false, latencyMs: Date.now() - start, error: 'Request timeout' }); });
+      req.end();
+    } catch (e) {
+      resolve({ ok: false, latencyMs: 0, error: e.message });
+    }
+  });
+}
+
+/**
+ * Check status of all public OSINT data sources
+ */
 async function checkDataSourceStatus() {
   const sources = [
-    { name: 'OpenStreetMap Nominatim', url: 'https://nominatim.openstreetmap.org/status.php', key: 'nominatim' },
-    { name: 'Open-Meteo Weather', url: 'https://api.open-meteo.com/v1/forecast?latitude=0&longitude=0&current=temperature_2m', key: 'openmeteo' },
-    { name: 'Overpass API (OSM)', url: 'https://overpass-api.de/api/status', key: 'overpass' },
-    { name: 'REST Countries', url: 'https://restcountries.com/v3.1/all?fields=name&limit=1', key: 'restcountries' },
-    { name: 'Wikipedia API', url: 'https://en.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json', key: 'wikipedia' }
+    {
+      name: 'OpenStreetMap Nominatim',
+      url: 'https://nominatim.openstreetmap.org/status?format=json',
+      key: 'nominatim'
+    },
+    {
+      name: 'Open-Meteo Weather',
+      url: 'https://api.open-meteo.com/v1/forecast?latitude=23.02&longitude=72.57&current=temperature_2m',
+      fallbackUrl: 'https://wttr.in/Ahmedabad?format=j1',
+      key: 'openmeteo'
+    },
+    {
+      name: 'Overpass API (OSM)',
+      url: 'https://overpass-api.de/api/status',
+      fallbackUrl: 'https://overpass.kumi.systems/api/status',
+      key: 'overpass'
+    },
+    {
+      name: 'REST Countries',
+      url: 'https://restcountries.com/v3.1/alpha/in?fields=name',
+      key: 'restcountries'
+    },
+    {
+      name: 'Wikipedia API',
+      url: 'https://en.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json',
+      key: 'wikipedia'
+    }
   ];
 
   const statusChecks = await Promise.allSettled(
-    sources.map(s => fetchJson(s.url, { timeout: 5000 }).then(r => ({ ...s, online: r.ok, latencyMs: null })))
+    sources.map(async (s) => {
+      let r = await probeUrl(s.url, 8000);
+      let usedFallback = false;
+      if (!r.ok && s.fallbackUrl) {
+        const fb = await probeUrl(s.fallbackUrl, 8000);
+        if (fb.ok) {
+          r = fb;
+          usedFallback = true;
+        }
+      }
+      return {
+        name: s.name,
+        key: s.key,
+        online: r.ok,
+        status: r.status || null,
+        latencyMs: r.latencyMs ?? null,
+        fallbackUsed: usedFallback,
+        error: r.ok ? null : (r.error || 'Unavailable'),
+        checkedAt: new Date().toISOString()
+      };
+    })
   );
 
-  return statusChecks.map((r, i) => ({
-    name: sources[i].name,
-    key: sources[i].key,
-    online: r.status === 'fulfilled' ? r.value.online : false,
-    error: r.status === 'rejected' ? r.reason?.message : (r.value?.online ? null : 'Service unavailable'),
-    checkedAt: new Date().toISOString()
-  }));
+  return statusChecks.map((r, i) =>
+    r.status === 'fulfilled'
+      ? r.value
+      : {
+          name: sources[i].name,
+          key: sources[i].key,
+          online: false,
+          latencyMs: null,
+          error: r.reason?.message || 'Check failed',
+          checkedAt: new Date().toISOString()
+        }
+  );
 }
 
 module.exports = {

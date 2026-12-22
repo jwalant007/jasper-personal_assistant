@@ -377,19 +377,38 @@ function getSatelliteIntelligenceSummary(lat, lon) {
 }
 
 /**
+ * Probe binary/image endpoint reachability by HTTP status (does not JSON-parse JPEG tiles)
+ */
+function probeHttpStatus(url, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const req = https.request(url, {
+      method: 'HEAD',
+      timeout: timeoutMs,
+      headers: { 'User-Agent': 'JASPER-GEOINT/1.0' }
+    }, (res) => {
+      res.resume();
+      resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode });
+    });
+    req.on('error', (e) => resolve({ ok: false, error: e.message }));
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'Request timeout' }); });
+    req.end();
+  });
+}
+
+/**
  * Get data source health status
  */
 async function checkSatelliteSourceStatus() {
   const checks = await Promise.allSettled([
-    fetchJson('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2024-01-01/GoogleMapsCompatible_Level9/5/12/19.jpg', { timeout: 6000 }),
+    probeHttpStatus('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2024-01-01/GoogleMapsCompatible_Level9/5/12/19.jpg', 8000),
     fetchJson('https://api.rainviewer.com/public/weather-maps.json', { timeout: 6000 }),
     fetchJson('https://api.wheretheiss.at/v1/satellites/25544', { timeout: 6000 })
   ]);
 
   return [
-    { name: 'NASA GIBS Tile Server', online: checks[0].status === 'fulfilled' && checks[0].value.ok !== false, source: 'NASA' },
-    { name: 'RainViewer Weather Radar', online: checks[1].status === 'fulfilled' && checks[1].value.ok, source: 'RainViewer' },
-    { name: 'ISS Telemetry (wheretheiss.at)', online: checks[2].status === 'fulfilled' && checks[2].value.ok, source: 'wheretheiss.at' },
+    { name: 'NASA GIBS Tile Server', online: checks[0].status === 'fulfilled' && Boolean(checks[0].value.ok), source: 'NASA' },
+    { name: 'RainViewer Weather Radar', online: checks[1].status === 'fulfilled' && Boolean(checks[1].value.ok), source: 'RainViewer' },
+    { name: 'ISS Telemetry (wheretheiss.at)', online: checks[2].status === 'fulfilled' && Boolean(checks[2].value.ok), source: 'wheretheiss.at' },
     { name: 'ESA Copernicus Browser', online: true, source: 'ESA', note: 'External link — not directly queried' },
     { name: 'USGS EarthExplorer', online: true, source: 'USGS', note: 'External link — not directly queried' }
   ].map(s => ({ ...s, checkedAt: new Date().toISOString() }));
