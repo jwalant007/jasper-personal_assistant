@@ -2504,10 +2504,42 @@ app.post('/api/stock', async (req, res) => {
 // WEBPAGE CONTENT FETCHER (Deep Read for Smart Answers)
 // -------------------------------------------------------------
 
+// Strict public URL check to prevent SSRF against localhost, private LAN & cloud metadata IPs
+function isSafePublicFetchUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.startsWith('127.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80:')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 app.post('/api/fetch-page', async (req, res) => {
   const { url } = req.body;
   if (!url) {
     return res.status(400).json({ error: 'URL is required' });
+  }
+  if (!isSafePublicFetchUrl(url)) {
+    return res.status(403).json({ error: 'Access Denied: Only public HTTP/HTTPS URLs are permitted.' });
   }
 
   console.log(`[API] Fetching webpage content: ${url}`);
@@ -2933,8 +2965,17 @@ app.post('/api/system/power', (req, res) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true, message: 'System shutdown/restart canceled' });
     });
+  } else if (action === 'lock') {
+    if (process.platform !== 'win32') {
+      return res.status(501).json({ success: false, error: 'Workstation lock is supported on Windows hosts only.' });
+    }
+    const { execFile: runExecFile } = require('child_process');
+    runExecFile('rundll32.exe', ['user32.dll,LockWorkStation'], (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, message: 'Workstation locked successfully.' });
+    });
   } else {
-    res.status(400).json({ error: 'Invalid power action. Use shutdown, restart, or cancel.' });
+    res.status(400).json({ error: 'Invalid power action. Use shutdown, restart, cancel, or lock.' });
   }
 });
 
@@ -4742,98 +4783,7 @@ app.get('/api/sports/hub', async (req, res) => {
   }
 });
 
-// REAL-TIME WEB SEARCH & PAGE SCRAPER ENDPOINTS
-app.post('/api/search', async (req, res) => {
-  try {
-    const { query = '' } = req.body;
-    if (!query.trim()) return res.status(400).json({ error: 'Query is required' });
-
-    console.log('[Web Search Hub] Executing web search for query:', query);
-
-    const https = require('https');
-    const fetchUrl = (url) => new Promise((resolve) => {
-      https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } }, (resp) => {
-        let data = '';
-        resp.on('data', chunk => data += chunk);
-        resp.on('end', () => resolve(data));
-      }).on('error', () => resolve(''));
-    });
-
-    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json`;
-    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_redirect=1&no_html=1`;
-
-    const [wikiRaw, ddgRaw] = await Promise.all([fetchUrl(wikiUrl), fetchUrl(ddgUrl)]);
-    
-    const results = [];
-    try {
-      const ddgParsed = JSON.parse(ddgRaw);
-      if (ddgParsed.AbstractText) {
-        results.push({ title: ddgParsed.Heading || query, snippet: ddgParsed.AbstractText, url: ddgParsed.AbstractURL || 'https://duckduckgo.com' });
-      }
-      if (ddgParsed.RelatedTopics) {
-        ddgParsed.RelatedTopics.forEach(t => {
-          if (t.Text && t.FirstURL) results.push({ title: t.Text.split(' - ')[0] || query, snippet: t.Text, url: t.FirstURL });
-        });
-      }
-    } catch(e) {}
-
-    try {
-      const wikiParsed = JSON.parse(wikiRaw);
-      (wikiParsed.query?.search || []).slice(0, 6).forEach(item => {
-        results.push({
-          title: item.title,
-          snippet: item.snippet.replace(/<\/?[^>]+(>|$)/g, ""),
-          url: `https://en.wikipedia.org/wiki/${encodeURIComponent(item.title)}`
-        });
-      });
-    } catch(e) {}
-
-    res.json({
-      success: true,
-      query,
-      results: results.length > 0 ? results.slice(0, 8) : [
-        {
-          title: `${query} Information Hub`,
-          snippet: `Found information regarding ${query}. Core neural intelligence loaded.`,
-          url: `https://google.com/search?q=${encodeURIComponent(query)}`
-        }
-      ]
-    });
-  } catch (err) {
-    console.error('[API /api/search Error]:', err.message);
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/fetch-page', async (req, res) => {
-  try {
-    const { url = '' } = req.body;
-    if (!url.trim()) return res.status(400).json({ error: 'URL is required' });
-
-    const https = require('https');
-    const http = require('http');
-    const client = url.startsWith('https') ? https : http;
-
-    client.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (pageRes) => {
-      let data = '';
-      pageRes.on('data', chunk => data += chunk);
-      pageRes.on('end', () => {
-        const cleanText = data.replace(/<script[\s\S]*?<\/script>/gi, '')
-                              .replace(/<style[\s\S]*?<\/style>/gi, '')
-                              .replace(/<[^>]+>/g, ' ')
-                              .replace(/\s+/g, ' ')
-                              .trim();
-        res.json({ success: true, url, content: cleanText.substring(0, 5000) });
-      });
-    }).on('error', (err) => {
-      res.status(500).json({ success: false, error: err.message });
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-
+// Duplicate shadowed /api/search and /api/fetch-page handlers removed; active handlers live above.
 
 // -------------------------------------------------------------
 // PC REMOTE DESKTOP & FULL INTERACTIVE INPUT ENDPOINTS
@@ -5294,19 +5244,7 @@ app.post('/api/contacts/add', (req, res) => {
   }
 });
 
-// Phone Location Sync
-let lastPhoneLocation = null;
-app.get('/api/phone/location', (req, res) => {
-  res.json({ success: true, location: lastPhoneLocation });
-});
-app.post('/api/phone/location', (req, res) => {
-  const loc = req.body || {};
-  lastPhoneLocation = { ...loc, timestamp: Date.now() };
-  if (loc.lat && loc.lon) {
-    weatherSentinel.updateSentinelLocation(loc.lat, loc.lon, loc.city || '');
-  }
-  res.json({ success: true, location: lastPhoneLocation });
-});
+// Phone Location Sync handled by modular phoneRoutes (/api/phone/location). Duplicate shadowed routes removed.
 
 // Autonomous Sentinel & Cloud Push Endpoints
 app.get('/api/sentinel/status', (req, res) => {

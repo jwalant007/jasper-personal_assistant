@@ -1138,9 +1138,13 @@ export default function PhoneControlWidget() {
               try {
                 const res = await fetch(`${API_BASE}/api/phone/adb-sync`, { method: 'POST' });
                 const data = await res.json();
-                alert(data.message || 'Wireless ADB APK sync triggered successfully!');
+                if (!res.ok || !data.success) {
+                  alert(`ADB sync failed: ${data.error || `HTTP ${res.status}`}`);
+                  return;
+                }
+                alert(data.message || 'Wireless ADB APK sync completed.');
               } catch (e) {
-                alert('Triggered Wireless ADB push over network!');
+                alert(`ADB sync error: ${e.message}`);
               }
             }}
             className="px-3 py-1 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"

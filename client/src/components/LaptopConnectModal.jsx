@@ -101,27 +101,30 @@ export default function LaptopConnectModal({ onClose, onLog }) {
 
   const sendLaptopCommand = async (cmdType, extraData = {}) => {
     addLog(`Sending remote command to Laptop: ${cmdType}`);
+    const routes = {
+      lock_pc: { url: '/api/system/power', method: 'POST', body: { action: 'lock', ...extraData } },
+      volume_mute: { url: '/api/system/volume', method: 'POST', body: { action: 'mute', ...extraData } },
+      volume_up: { url: '/api/system/volume', method: 'POST', body: { action: 'up', ...extraData } },
+      open_browser: { url: '/api/system/launch', method: 'POST', body: { url: 'https://google.com', ...extraData } },
+      take_screenshot: { url: '/api/pc/remote/screen', method: 'GET' },
+      system_stats: { url: '/api/system/diagnostics', method: 'GET' }
+    };
+    const spec = routes[cmdType];
+    if (!spec) {
+      addLog(`Unsupported remote command: ${cmdType}`);
+      return;
+    }
     try {
-      const res = await fetch(`${apiBase}/api/pc/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: cmdType, ...extraData })
+      const res = await fetch(`${apiBase}${spec.url}`, {
+        method: spec.method,
+        headers: spec.body ? { 'Content-Type': 'application/json' } : undefined,
+        body: spec.body ? JSON.stringify(spec.body) : undefined
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
-        addLog(`Laptop executed: ${cmdType} -> ${data.message || 'Success'}`);
+        addLog(`Laptop executed: ${cmdType} -> ${data.message || (data.memory ? `RAM ${data.memory.usagePercent}%` : 'Success')}`);
       } else {
-        // Fallback endpoint
-        const res2 = await fetch(`${apiBase}/api/phone/command`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ command: cmdType, ...extraData })
-        });
-        if (res2.ok) {
-          addLog(`Laptop executed command: ${cmdType}`);
-        } else {
-          addLog(`Laptop server command failed: HTTP ${res.status}`);
-        }
+        addLog(`Laptop command failed (${res.status}): ${data.error || 'Operation unavailable'}`);
       }
     } catch (e) {
       addLog(`Error contacting laptop backend: ${e.message}`);

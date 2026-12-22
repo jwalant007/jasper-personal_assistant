@@ -147,26 +147,21 @@ export default function JasperCommandCenter({
     setBriefingPlaying(true);
     try {
       const api = getApiBase();
-      const res = await fetch(`${api}/api/voice/process-text`, {
+      const res = await fetch(`${api}/api/agent/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: 'Give me my morning briefing with financial status and calendar' })
+        body: JSON.stringify({ query: 'Give me my morning briefing with financial status and calendar' })
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.spokenResponse && window.speechSynthesis) {
-          const utter = new SpeechSynthesisUtterance(data.spokenResponse);
+        const spoken = data.response || data.text || data.spokenResponse || '';
+        if (spoken && window.speechSynthesis) {
+          const utter = new SpeechSynthesisUtterance(spoken);
           window.speechSynthesis.speak(utter);
         }
       }
-    } catch (_) {
-      // Fallback local voice
-      if (window.speechSynthesis) {
-        const utter = new SpeechSynthesisUtterance(
-          `Good day Jwalant. All systems nominal. Your monthly pocket money budget is ₹${financeSummary.pocketMoney}, with a safe weekly spend of ₹${financeSummary.safeWeeklySpend}. Zero fake data is loaded. Telephony sentinel is active.`
-        );
-        window.speechSynthesis.speak(utter);
-      }
+    } catch (err) {
+      console.warn('[JasperCommandCenter] Briefing request failed:', err.message);
     } finally {
       setTimeout(() => setBriefingPlaying(false), 4000);
     }

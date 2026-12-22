@@ -376,4 +376,58 @@ router.post('/background-usage/allow', async (req, res) => {
   }
 });
 
+// Honest Wireless ADB APK Sync Endpoint (never fakes success)
+router.post('/adb-sync', async (req, res) => {
+  const fs = require('fs');
+  const path = require('path');
+  const { execFile } = require('child_process');
+
+  if (process.env.RENDER) {
+    return res.status(503).json({
+      success: false,
+      error: 'Wireless ADB APK sync requires a local LAN workstation and cannot run directly on Render Cloud.'
+    });
+  }
+
+  const apkCandidates = [
+    path.resolve(__dirname, '..', 'JASPER_Assistant.apk'),
+    path.resolve(__dirname, '..', 'downloads', 'JASPER_Assistant.apk')
+  ];
+  const apkPath = apkCandidates.find(p => fs.existsSync(p));
+  if (!apkPath) {
+    return res.status(404).json({
+      success: false,
+      error: 'JASPER_Assistant.apk not found. Rebuild the Android APK first.'
+    });
+  }
+
+  const status = await phoneController.status().catch(() => ({ connected: false }));
+  if (!status || !status.connected) {
+    return res.status(400).json({
+      success: false,
+      error: 'No Android device is currently connected via ADB. Pair and connect a device first.'
+    });
+  }
+
+  const adbCandidates = [
+    'C:\\Users\\Jwalant\\AppData\\Local\\Android\\platform-tools\\adb.exe',
+    'adb'
+  ];
+  const adbPath = adbCandidates.find(p => p === 'adb' || fs.existsSync(p));
+
+  execFile(adbPath, ['install', '-r', apkPath], { timeout: 60000 }, (err, stdout, stderr) => {
+    if (err) {
+      return res.status(500).json({
+        success: false,
+        error: `ADB install failed: ${stderr || err.message}`
+      });
+    }
+    res.json({
+      success: true,
+      message: 'Updated JASPER_Assistant.apk installed over ADB.',
+      output: (stdout || '').trim()
+    });
+  });
+});
+
 module.exports = router;
