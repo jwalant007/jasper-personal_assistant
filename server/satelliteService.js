@@ -217,7 +217,7 @@ async function getLiveIssTelemetry() {
         units: d.units
       };
     }
-  } catch (e) {}
+  } catch (e) { }
 
   // Ephemeris fallback
   const t = Date.now() / 1000;
@@ -360,7 +360,7 @@ function getSatelliteIntelligenceSummary(lat, lon) {
       },
       {
         name: 'NASA Worldview',
-        url: `https://worldview.earthdata.nasa.gov/?l=MODIS_Terra_CorrectedReflectance_TrueColor&t=${new Date().toISOString().split('T')[0]}&v=${lon-1},${lat-1},${lon+1},${lat+1}`,
+        url: `https://worldview.earthdata.nasa.gov/?l=MODIS_Terra_CorrectedReflectance_TrueColor&t=${new Date().toISOString().split('T')[0]}&v=${lon - 1},${lat - 1},${lon + 1},${lat + 1}`,
         resolution: '250m (MODIS)',
         note: 'Direct browser — no account required'
       },
