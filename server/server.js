@@ -1244,7 +1244,21 @@ app.use((req, res, next) => {
     '/api/social/wa-pairing-code'
   ];
   if (publicApiPaths.includes(req.path) || 
-      (req.method === 'GET' && (req.path === '/api/os3/status' || req.path === '/api/os3/integrations' || req.path === '/api/os3/devices')) ||
+      (req.method === 'GET' && (
+        req.path === '/api/os3/status' ||
+        req.path === '/api/os3/integrations' ||
+        req.path === '/api/os3/devices' ||
+        req.path === '/api/apk/download' ||
+        req.path === '/api/download/apk' ||
+        req.path === '/api/exe/download' ||
+        req.path === '/api/download/exe' ||
+        req.path === '/api/os/download' ||
+        req.path === '/api/download/os' ||
+        req.path === '/api/downloads' ||
+        req.path === '/api/downloads/manifest' ||
+        req.path === '/api/system/binaries' ||
+        req.path.startsWith('/api/download/')
+      )) ||
       req.path.startsWith('/api/telephony/inbound') || 
       req.path.startsWith('/api/telephony/owner-gather') || 
       req.path.startsWith('/api/telephony/outbound-twiml')) {
@@ -4606,9 +4620,14 @@ app.get(['/api/apk/download', '/api/download/apk'], (req, res) => {
   ];
   for (const p of candidatePaths) {
     if (fs.existsSync(p)) {
+      const resolved = path.resolve(p);
+      const stat = fs.statSync(resolved);
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-      res.setHeader('Content-Disposition', 'attachment; filename=JASPER_Assistant.apk');
-      return res.sendFile(path.resolve(p));
+      res.setHeader('Content-Disposition', 'attachment; filename="JASPER_Assistant.apk"');
+      res.setHeader('Content-Length', stat.size);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.sendFile(resolved);
     }
   }
   // Fallback to GitHub Release if deployed in container without binary
