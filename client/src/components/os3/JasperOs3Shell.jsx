@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import {
-  Box, Brain, Compass, Cpu, HardDrive, Home, Lock, Menu, Mic,
-  Palette, Radio, Search, Settings, Shield, Terminal, X, Bell,
+  Activity, Box, Brain, Compass, Cpu, Database, FlaskConical, GitBranch,
+  Globe, HardDrive, Home, Lock, Menu, Mic, Network, Palette, Plug, Radio,
+  Search, Settings, Shield, Smartphone, Sparkles, Target, Terminal, X,
   ChevronRight
 } from 'lucide-react';
 import { getApiBase } from '../../utils/apiConfig';
 import {
   AGENT_META,
   OS3_TOOLS_REGISTRY,
-  SHARED_SYSTEM_COMPONENTS
+  SHARED_SYSTEM_COMPONENTS,
+  getToolById
 } from './agentRegistry';
 import Os3HomeView from './Os3HomeView';
 import Os3AgentWorkspace from './Os3AgentWorkspace';
@@ -19,21 +21,49 @@ import {
 } from './Os3StudioViews';
 import Os3SettingsView from './Os3SettingsView';
 import PermissionGateModal from './PermissionGateModal';
+import {
+  Os4JasperCoreView,
+  Os4MissionControlView,
+  Os4WorkflowBuilderView
+} from '../os4/Os4CoreViews';
+import {
+  Os4Memory2View,
+  Os4KnowledgeVaultView,
+  Os4AvatarView
+} from '../os4/Os4KnowledgeViews';
+import {
+  Os4WatchtowerView,
+  Os4DigitalTwinView,
+  Os4JasperLabView,
+  Os4PluginMarketplaceView,
+  Os4DeviceManagerView,
+  Os4LocalAiAndBackupPanels
+} from '../os4/Os4PlatformViews';
 
-const { MemoryDashboardWidget, JasperFileManagerApp } = SHARED_SYSTEM_COMPONENTS;
+const { JasperFileManagerApp } = SHARED_SYSTEM_COMPONENTS;
 
-// Exact 10-Item OS 3.0 Main Navigation Structure
+// Exact 20-Item J.A.S.P.E.R. OS 4.0 Main Navigation Structure
 const NAV_ITEMS = [
-  { id: 'home', label: 'HOME', icon: Home, group: 'core' },
-  { id: 'automation', label: 'AUTOMATION', icon: Terminal, group: 'agents', accent: 'text-sky-400' },
-  { id: 'intelligence', label: 'INTELLIGENCE', icon: Brain, group: 'agents', accent: 'text-violet-400' },
-  { id: 'sentinel', label: 'SENTINEL', icon: Shield, group: 'agents', accent: 'text-emerald-400' },
-  { id: 'creative', label: 'CREATIVE STUDIO', icon: Palette, group: 'studios', accent: 'text-violet-300' },
-  { id: 'studio3d', label: '3D STUDIO', icon: Box, group: 'studios', accent: 'text-cyan-400' },
-  { id: 'atlas', label: 'ARGOS ATLAS', icon: Compass, group: 'studios', accent: 'text-emerald-300' },
-  { id: 'memory', label: 'MEMORY', icon: Brain, group: 'system' },
-  { id: 'files', label: 'FILE EXPLORER', icon: HardDrive, group: 'system' },
-  { id: 'settings', label: 'SETTINGS', icon: Settings, group: 'system' }
+  { id: 'home', label: 'Home', icon: Home, group: 'Core' },
+  { id: 'core', label: 'JASPER CORE', icon: Cpu, group: 'Core', accent: 'text-cyan-400' },
+  { id: 'automation', label: 'Automation', icon: Terminal, group: 'Agents', accent: 'text-sky-400' },
+  { id: 'intelligence', label: 'Intelligence', icon: Brain, group: 'Agents', accent: 'text-violet-400' },
+  { id: 'sentinel', label: 'Sentinel', icon: Shield, group: 'Agents', accent: 'text-emerald-400' },
+  { id: 'missions', label: 'Mission Control', icon: Target, group: 'Operations', accent: 'text-cyan-300' },
+  { id: 'workflows', label: 'Workflow Builder', icon: GitBranch, group: 'Operations', accent: 'text-sky-300' },
+  { id: 'vault', label: 'Knowledge Vault', icon: Database, group: 'Operations', accent: 'text-indigo-300' },
+  { id: 'browser', label: 'AI Browser', icon: Globe, group: 'Operations', accent: 'text-cyan-300' },
+  { id: 'creative', label: 'Creative Studio', icon: Palette, group: 'Studios', accent: 'text-violet-300' },
+  { id: 'studio3d', label: '3D Studio', icon: Box, group: 'Studios', accent: 'text-cyan-400' },
+  { id: 'avatar', label: 'Avatar', icon: Sparkles, group: 'Studios', accent: 'text-violet-300' },
+  { id: 'atlas', label: 'Argos Atlas', icon: Compass, group: 'Intelligence', accent: 'text-emerald-300' },
+  { id: 'watchtower', label: 'Watchtower', icon: Activity, group: 'Intelligence', accent: 'text-emerald-400' },
+  { id: 'lab', label: 'JASPER Lab', icon: FlaskConical, group: 'Platform', accent: 'text-violet-300' },
+  { id: 'plugins', label: 'Plugin Marketplace', icon: Plug, group: 'Platform', accent: 'text-sky-300' },
+  { id: 'memory', label: 'Memory', icon: Brain, group: 'System', accent: 'text-violet-300' },
+  { id: 'twin', label: 'Digital Twin', icon: Network, group: 'System', accent: 'text-cyan-300' },
+  { id: 'devices', label: 'Device Manager', icon: Smartphone, group: 'System', accent: 'text-sky-300' },
+  { id: 'settings', label: 'Settings', icon: Settings, group: 'System' }
 ];
 
 export default function JasperOs3Shell({
@@ -310,7 +340,7 @@ export default function JasperOs3Shell({
           </div>
           <div>
             <div className="text-xs font-semibold tracking-[0.16em] text-white">J.A.S.P.E.R.</div>
-            <div className="text-[9px] font-mono text-cyan-400/90 tracking-widest">OS 3.0 · CORE</div>
+            <div className="text-[9px] font-mono text-cyan-400/90 tracking-widest">OS 4.0 · CORE</div>
           </div>
         </button>
         <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-1 text-slate-400 hover:text-white cursor-pointer">
@@ -318,27 +348,32 @@ export default function JasperOs3Shell({
         </button>
       </div>
 
-      {/* 10-Item Navigation */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+      {/* 20-Item Grouped Navigation */}
+      <nav className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-0.5">
         {NAV_ITEMS.map((item, idx) => {
           const Icon = item.icon;
           const active = activeNav === item.id;
-          const showDivider = idx === 1 || idx === 4 || idx === 7;
+          const prevGroup = idx > 0 ? NAV_ITEMS[idx - 1].group : null;
+          const showGroupLabel = item.group !== prevGroup;
           const agentPaused = ['automation', 'intelligence', 'sentinel'].includes(item.id) && osStatus?.agents?.[item.id]?.status === 'paused';
 
           return (
             <React.Fragment key={item.id}>
-              {showDivider && <div className="my-2 mx-2 border-t border-white/[0.06]" />}
+              {showGroupLabel && (
+                <div className={`${idx > 0 ? 'mt-3 pt-2 border-t border-white/[0.05]' : ''} px-3 pb-1 text-[9px] font-mono uppercase tracking-[0.18em] text-slate-500`}>
+                  {item.group}
+                </div>
+              )}
               <button
                 onClick={() => handleNavigate(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium tracking-wide transition-all cursor-pointer border ${
+                className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs font-medium tracking-wide transition-all cursor-pointer border ${
                   active
                     ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_16px_rgba(56,189,248,0.08)]'
                     : 'bg-transparent text-slate-400 border-transparent hover:bg-white/[0.04] hover:text-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
-                  <Icon size={15} className={active ? 'text-cyan-300' : (item.accent || 'text-slate-400')} />
+                  <Icon size={14} className={active ? 'text-cyan-300' : (item.accent || 'text-slate-400')} />
                   <span className="truncate">{item.label}</span>
                 </span>
                 {['automation', 'intelligence', 'sentinel'].includes(item.id) && (
@@ -393,7 +428,7 @@ export default function JasperOs3Shell({
               <Menu size={18} />
             </button>
             <div className="flex items-center gap-2 text-xs min-w-0">
-              <span className="font-mono text-[10px] text-slate-500 hidden sm:inline">JASPER OS 3.0</span>
+              <span className="font-mono text-[10px] text-slate-500 hidden sm:inline">JASPER OS 4.0</span>
               <ChevronRight size={12} className="text-slate-600 hidden sm:inline" />
               <span className="font-semibold text-white tracking-wide truncate">{activeNavObj.label}</span>
             </div>
@@ -521,12 +556,59 @@ export default function JasperOs3Shell({
               <Os3ArgosAtlasView onClose={() => handleNavigate('home')} />
             )}
 
+            {activeNav === 'core' && (
+              <Os4JasperCoreView onNavigate={handleNavigate} />
+            )}
+
+            {activeNav === 'missions' && (
+              <Os4MissionControlView />
+            )}
+
+            {activeNav === 'workflows' && (
+              <Os4WorkflowBuilderView />
+            )}
+
+            {activeNav === 'vault' && (
+              <Os4KnowledgeVaultView />
+            )}
+
+            {activeNav === 'browser' && (() => {
+              const BrowserComp = getToolById('jasperBrowser')?.component;
+              return (
+                <Suspense fallback={<div className="p-10 text-center text-xs text-slate-400 font-mono">Loading AI Browser...</div>}>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3 md:p-4 min-h-[600px]">
+                    {BrowserComp ? <BrowserComp /> : null}
+                  </div>
+                </Suspense>
+              );
+            })()}
+
+            {activeNav === 'avatar' && (
+              <Os4AvatarView jasperState={jasperState} onSpeakBriefing={onSpeakBriefing} />
+            )}
+
+            {activeNav === 'watchtower' && (
+              <Os4WatchtowerView />
+            )}
+
+            {activeNav === 'lab' && (
+              <Os4JasperLabView />
+            )}
+
+            {activeNav === 'plugins' && (
+              <Os4PluginMarketplaceView />
+            )}
+
+            {activeNav === 'twin' && (
+              <Os4DigitalTwinView />
+            )}
+
+            {activeNav === 'devices' && (
+              <Os4DeviceManagerView />
+            )}
+
             {activeNav === 'memory' && (
-              <Suspense fallback={<div className="p-10 text-center text-xs text-slate-400 font-mono">Loading Shared Memory...</div>}>
-                <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3 md:p-4">
-                  <MemoryDashboardWidget onClose={() => handleNavigate('home')} />
-                </div>
-              </Suspense>
+              <Os4Memory2View onClose={() => handleNavigate('home')} />
             )}
 
             {activeNav === 'files' && (
@@ -538,20 +620,23 @@ export default function JasperOs3Shell({
             )}
 
             {activeNav === 'settings' && (
-              <Os3SettingsView
-                apiKey={apiKey}
-                aiProvider={aiProvider}
-                ollamaModel={ollamaModel}
-                availableOllamaModels={availableOllamaModels}
-                onSaveAiConfig={onSaveAiConfig}
-                currentTheme={currentTheme}
-                setCurrentTheme={setCurrentTheme}
-                onOpenDownloads={onOpenDownloads}
-                onLockSystem={onLockSystem}
-                onToggleClassicDesktop={onToggleClassicDesktop}
-                onRefreshStatus={fetchOsTelemetry}
-                osStatus={osStatus}
-              />
+              <div className="space-y-4">
+                <Os3SettingsView
+                  apiKey={apiKey}
+                  aiProvider={aiProvider}
+                  ollamaModel={ollamaModel}
+                  availableOllamaModels={availableOllamaModels}
+                  onSaveAiConfig={onSaveAiConfig}
+                  currentTheme={currentTheme}
+                  setCurrentTheme={setCurrentTheme}
+                  onOpenDownloads={onOpenDownloads}
+                  onLockSystem={onLockSystem}
+                  onToggleClassicDesktop={onToggleClassicDesktop}
+                  onRefreshStatus={fetchOsTelemetry}
+                  osStatus={osStatus}
+                />
+                <Os4LocalAiAndBackupPanels />
+              </div>
             )}
           </div>
         </main>

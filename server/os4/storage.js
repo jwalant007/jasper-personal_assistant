@@ -1,0 +1,88 @@
+/**
+ * J.A.S.P.E.R. OS 4.0 — Safe Atomic Storage & Workspace Boundary Helpers
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const SERVER_DIR = path.resolve(__dirname, '..');
+const DATA_DIR = path.join(SERVER_DIR, 'data');
+const WORKSPACE_ROOT = path.resolve(SERVER_DIR, '..');
+
+function ensureDir(dirPath) {
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
+  }
+}
+
+function readJson(filename, fallback) {
+  try {
+    const full = path.join(DATA_DIR, filename);
+    if (!fs.existsSync(full)) return fallback;
+    return JSON.parse(fs.readFileSync(full, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonAtomic(filename, data) {
+  ensureDir(DATA_DIR);
+  const full = path.join(DATA_DIR, filename);
+  const tmp = `${full}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, full);
+  return full;
+}
+
+const SENSITIVE_PATTERNS = [
+  /^\.env/i,
+  /\.env(\..+)?$/i,
+  /\.pem$/i,
+  /\.key$/i,
+  /id_rsa/i,
+  /\.wwebjs_auth/i,
+  /\.wwebjs_cache/i,
+  /^node_modules$/i,
+  /^\.git$/i,
+  /^\.venv$/i,
+  /^dist$/i,
+  /^build$/i,
+  /^backups$/i
+];
+
+function isSensitiveName(name) {
+  return SENSITIVE_PATTERNS.some(rx => rx.test(name));
+}
+
+function isSafeWorkspacePath(targetPath) {
+  if (!targetPath || typeof targetPath !== 'string' || targetPath.includes('\0')) return false;
+  const resolved = path.resolve(targetPath);
+  if (resolved !== WORKSPACE_ROOT && !resolved.startsWith(WORKSPACE_ROOT + path.sep)) return false;
+  const rel = path.relative(WORKSPACE_ROOT, resolved);
+  if (rel.split(path.sep).some(part => isSensitiveName(part))) return false;
+  try {
+    if (fs.existsSync(resolved)) {
+      const real = fs.realpathSync(resolved);
+      if (real !== WORKSPACE_ROOT && !real.startsWith(WORKSPACE_ROOT + path.sep)) return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function makeId(prefix = 'id') {
+  return `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+}
+
+module.exports = {
+  SERVER_DIR,
+  DATA_DIR,
+  WORKSPACE_ROOT,
+  ensureDir,
+  readJson,
+  writeJsonAtomic,
+  isSensitiveName,
+  isSafeWorkspacePath,
+  makeId
+};

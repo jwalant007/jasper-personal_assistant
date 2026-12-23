@@ -1248,6 +1248,12 @@ app.use((req, res, next) => {
         req.path === '/api/os3/status' ||
         req.path === '/api/os3/integrations' ||
         req.path === '/api/os3/devices' ||
+        req.path === '/api/os4/overview' ||
+        req.path === '/api/os4/watchtower' ||
+        req.path === '/api/os4/local-ai' ||
+        req.path === '/api/os4/plugins' ||
+        req.path === '/api/os4/digital-twin' ||
+        req.path === '/api/os4/predictive' ||
         req.path === '/api/apk/download' ||
         req.path === '/api/download/apk' ||
         req.path === '/api/exe/download' ||
@@ -1310,6 +1316,16 @@ app.use('/api/os3', createJasperCoreRouter({
   satelliteService,
   osintService,
   busyModeEngine
+}));
+
+// Mount J.A.S.P.E.R. OS 4.0 Expansion Router (protected by AuthGuard & UserContext)
+const { createOs4Router } = require('./os4/os4Router');
+app.use('/api/os4', createOs4Router({
+  agentEngine,
+  ollamaBridge,
+  codeSandboxEngine,
+  tvController,
+  phoneController
 }));
 
 // -------------------------------------------------------------
