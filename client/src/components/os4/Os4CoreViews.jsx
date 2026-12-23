@@ -112,7 +112,7 @@ export function Os4JasperCoreView({ onNavigate }) {
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="Send inter-agent handoff or verification note..."
-              className="flex-1 min-w-[160px] px-3 py-1.5 bg-transparent text-xs text-white focus:outline-none"
+              className="w-full sm:w-auto sm:flex-1 px-3 py-1.5 bg-transparent text-xs text-white focus:outline-none"
             />
             <button type="submit" className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center gap-1 cursor-pointer">
               <Send size={12} /> Relay
@@ -222,9 +222,9 @@ export function Os4MissionControlView() {
           </select>
           <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className="px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white" />
         </div>
-        <div className="flex gap-2">
-          <input required value={objective} onChange={(e) => setObjective(e.target.value)} placeholder="Objective (e.g. Research European football coaching courses, compare costs and prepare a report)" className="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400" />
-          <button type="submit" className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input required value={objective} onChange={(e) => setObjective(e.target.value)} placeholder="Objective (e.g. Research European football coaching courses, compare costs and prepare a report)" className="flex-1 min-w-0 px-3 py-2.5 sm:py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400" />
+          <button type="submit" className="px-4 py-2.5 sm:py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
             <Plus size={14} /> Launch Mission
           </button>
         </div>
@@ -418,9 +418,9 @@ export function Os4WorkflowBuilderView() {
 
       {error && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">{error}</div>}
 
-      <form onSubmit={handleGenerate} className="flex gap-2 rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3">
-        <input value={nlPrompt} onChange={(e) => setNlPrompt(e.target.value)} placeholder='Describe a workflow (e.g. "Every morning, check the weather, summarise news and prepare my schedule")' className="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-400" />
-        <button type="submit" className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#05080F] text-xs font-semibold cursor-pointer shrink-0">Generate</button>
+      <form onSubmit={handleGenerate} className="flex flex-col sm:flex-row gap-2 rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3">
+        <input value={nlPrompt} onChange={(e) => setNlPrompt(e.target.value)} placeholder='Describe a workflow (e.g. "Every morning, check the weather, summarise news")' className="flex-1 min-w-0 px-3 py-2.5 sm:py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-400" />
+        <button type="submit" className="px-4 py-2.5 sm:py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#05080F] text-xs font-semibold cursor-pointer shrink-0">Generate</button>
       </form>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
@@ -446,11 +446,11 @@ export function Os4WorkflowBuilderView() {
             onPointerMove={onCanvasMove}
             onPointerUp={onCanvasUp}
             onPointerLeave={onCanvasUp}
-            className="relative h-[340px] rounded-2xl border border-white/[0.1] bg-[#070A10] overflow-auto select-none"
+            className="relative h-[320px] sm:h-[360px] rounded-2xl border border-white/[0.1] bg-[#070A10] overflow-auto select-none os4-scroll-x"
             style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)', backgroundSize: '20px 20px' }}
           >
             {selected && (
-              <>
+              <div className="relative min-w-[720px] min-h-[300px] w-full h-full">
                 <svg className="absolute inset-0 w-full h-full pointer-events-none">
                   {(selected.edges || []).map((e, i) => {
                     const a = selected.nodes.find(n => n.id === e.from);
@@ -464,13 +464,13 @@ export function Os4WorkflowBuilderView() {
                     key={n.id}
                     onPointerDown={(e) => onNodePointerDown(e, n.id)}
                     style={{ left: n.x, top: n.y }}
-                    className="absolute w-40 rounded-xl border border-sky-400/35 bg-[#0D1119]/95 p-2.5 shadow-lg cursor-grab active:cursor-grabbing"
+                    className="absolute w-40 rounded-xl border border-sky-400/35 bg-[#0D1119]/95 p-2.5 shadow-lg cursor-grab active:cursor-grabbing touch-none"
                   >
                     <div className="text-[9px] font-mono uppercase text-sky-400">{n.type}</div>
                     <div className="text-[11px] font-medium text-white truncate mt-0.5">{n.label}</div>
                   </div>
                 ))}
-              </>
+              </div>
             )}
           </div>
 

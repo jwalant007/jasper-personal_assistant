@@ -102,7 +102,7 @@ export default function Os3AgentWorkspace({
             Loading {activeTool.title}...
           </div>
         }>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-3 md:p-4 overflow-x-auto min-h-[520px]">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-2 sm:p-3 md:p-4 overflow-x-auto min-h-[55dvh] lg:min-h-[520px]">
             <ActiveComponent
               onClose={onClearTool}
               onLockSystem={onLockSystem}
@@ -167,18 +167,18 @@ export default function Os3AgentWorkspace({
         </form>
 
         {/* Sub-navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-white/[0.07]">
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 mt-4 pt-3 border-t border-white/[0.07]">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {[
-              { id: 'tools', label: `Tools & Modules (${tools.length})` },
-              { id: 'chat', label: `Conversation (${agentChats.length})` },
-              { id: 'history', label: `Task History (${agentActivity.length})` },
+              { id: 'tools', label: `Tools (${tools.length})` },
+              { id: 'chat', label: `Chat (${agentChats.length})` },
+              { id: 'history', label: `History (${agentActivity.length})` },
               { id: 'permissions', label: 'Permissions' }
             ].map(tab => (
               <button
                 key={tab.id}
                 onClick={() => setSubTab(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-all ${
+                className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-all whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-0 ${
                   subTab === tab.id
                     ? `${meta.bgClass} ${meta.accentClass} ${meta.borderClass}`
                     : 'bg-transparent text-slate-400 border-transparent hover:text-white hover:bg-white/[0.04]'
@@ -190,13 +190,13 @@ export default function Os3AgentWorkspace({
           </div>
 
           {subTab === 'tools' && (
-            <div className="relative">
+            <div className="relative w-full sm:w-52">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={`Filter ${meta.name} tools...`}
-                className="pl-8 pr-3 py-1.5 rounded-lg bg-black/40 border border-white/[0.08] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-white/25 w-48"
+                className="pl-8 pr-3 py-2 sm:py-1.5 rounded-lg bg-black/40 border border-white/[0.08] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-white/25 w-full"
               />
             </div>
           )}

@@ -140,8 +140,8 @@ export function Os4Memory2View({ onClose }) {
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load()} placeholder="Search Memory 2.0..." className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-[#0D1119] border border-white/10 text-xs text-white" />
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load()} placeholder="Search Memory 2.0..." className="w-full sm:flex-1 px-3 py-2 rounded-xl bg-[#0D1119] border border-white/10 text-xs text-white" />
             <select value={scope} onChange={(e) => setScope(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1119] border border-white/10 text-xs text-white">
               <option value="">All Scopes</option>
               <option value="short_term">Short-Term</option>
@@ -224,8 +224,8 @@ export function Os4KnowledgeVaultView() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+        <div className="relative w-full sm:flex-1">
           <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load()} placeholder="Search documents, architecture, code..." className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0D1119] border border-white/10 text-xs text-white" />
         </div>
@@ -327,6 +327,17 @@ export function Os4AvatarView({ jasperState = 'idle', onSpeakBriefing }) {
     group.add(mouth);
 
     let rafId;
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          const nw = el.clientWidth || 320;
+          const nh = el.clientHeight || 280;
+          camera.aspect = nw / nh;
+          camera.updateProjectionMatrix();
+          renderer.setSize(nw, nh);
+        })
+      : null;
+    if (resizeObserver) resizeObserver.observe(el);
+
     const startTime = performance.now();
     const animate = () => {
       rafId = requestAnimationFrame(animate);
@@ -367,6 +378,7 @@ export function Os4AvatarView({ jasperState = 'idle', onSpeakBriefing }) {
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (resizeObserver) resizeObserver.disconnect();
       renderer.dispose();
     };
   }, []);
@@ -395,7 +407,7 @@ export function Os4AvatarView({ jasperState = 'idle', onSpeakBriefing }) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 rounded-2xl border border-white/[0.08] bg-gradient-to-b from-[#0C1220] to-[#070A10] h-[400px] overflow-hidden" ref={mountRef} />
+        <div className="lg:col-span-2 rounded-2xl border border-white/[0.08] bg-gradient-to-b from-[#0C1220] to-[#070A10] h-[clamp(260px,50dvh,460px)] w-full overflow-hidden" ref={mountRef} />
         <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-4 space-y-4">
           <div className="space-y-2">
             <label className="text-[11px] font-mono uppercase text-slate-400">Expression State</label>

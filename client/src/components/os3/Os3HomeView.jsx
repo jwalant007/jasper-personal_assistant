@@ -120,9 +120,9 @@ export default function Os3HomeView({
             >
               <ArcReactor state={jasperState} onClick={onMicClick} />
             </button>
-            <div className="lg:hidden">
-              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">JASPER CORE · OS 3.0</div>
-              <h1 className="text-lg font-semibold text-white">Welcome back, {currentUser?.name || 'Operator'}</h1>
+            <div className="lg:hidden min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">JASPER CORE · OS 4.0</div>
+              <h1 className="os4-title-lg font-semibold text-white truncate">Welcome, {currentUser?.name || 'Operator'}</h1>
               <p className="text-xs text-slate-400 capitalize">State: {jasperState || 'idle'}</p>
             </div>
           </div>
@@ -132,13 +132,13 @@ export default function Os3HomeView({
             <div className="hidden lg:flex items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-cyan-400">JASPER CORE · OS 3.0</span>
+                  <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-cyan-400">JASPER CORE · OS 4.0</span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     {osStatus?.status || 'READY'}
                   </span>
                 </div>
-                <h1 className="text-xl font-semibold text-white mt-0.5">
+                <h1 className="os4-title-xl font-semibold text-white mt-0.5">
                   Good evening, {currentUser?.name || 'Operator'}. All three agents stand ready.
                 </h1>
               </div>
@@ -176,7 +176,7 @@ export default function Os3HomeView({
 
             {/* Universal Command Bar */}
             <form onSubmit={handleSubmit} className="relative">
-              <div className="flex items-center gap-2 rounded-2xl border border-white/[0.12] bg-black/50 px-3 py-2 focus-within:border-cyan-400/50 transition-colors">
+              <div className="flex items-center gap-1 sm:gap-2 rounded-2xl border border-white/[0.12] bg-black/50 px-2 sm:px-3 py-1.5 sm:py-2 focus-within:border-cyan-400/50 transition-colors">
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -188,21 +188,21 @@ export default function Os3HomeView({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title="Attach file, image, or document"
-                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer shrink-0"
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer shrink-0 os4-touch-btn flex items-center justify-center"
                 >
                   <Paperclip size={16} />
                 </button>
                 <input
                   value={command}
                   onChange={(e) => setCommand(e.target.value)}
-                  placeholder={manualAgent === 'auto' ? 'Ask JASPER CORE anything or issue a multi-agent command...' : `Direct command to ${manualAgent.toUpperCase()} agent...`}
-                  className="flex-1 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none min-w-0"
+                  placeholder={manualAgent === 'auto' ? 'Ask JASPER CORE anything...' : `Command ${manualAgent}...`}
+                  className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none min-w-0"
                 />
                 <button
                   type="button"
                   onClick={onMicClick}
                   title="Voice activation"
-                  className={`p-2 rounded-xl cursor-pointer shrink-0 transition-colors ${
+                  className={`p-2 rounded-xl cursor-pointer shrink-0 os4-touch-btn flex items-center justify-center transition-colors ${
                     jasperState === 'listening'
                       ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40 animate-pulse'
                       : 'text-slate-400 hover:text-cyan-300 hover:bg-white/[0.06]'
@@ -213,9 +213,9 @@ export default function Os3HomeView({
                 <button
                   type="submit"
                   disabled={isOrchestrating}
-                  className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                  className="px-3 sm:px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50 min-h-[40px]"
                 >
-                  <Send size={13} /> {isOrchestrating ? 'Routing...' : 'Run'}
+                  <Send size={13} /> <span className="hidden sm:inline">{isOrchestrating ? 'Routing...' : 'Run'}</span>
                 </button>
               </div>
 
@@ -453,7 +453,7 @@ export default function Os3HomeView({
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
           <Layers size={14} className="text-cyan-400" /> Quick Actions & Studios
         </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 sm:gap-2.5">
           {quickActions.map((qa) => {
             const Icon = qa.icon;
             return (

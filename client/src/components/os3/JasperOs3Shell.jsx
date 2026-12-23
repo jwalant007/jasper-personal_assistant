@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import {
   Activity, Box, Brain, Compass, Cpu, Database, FlaskConical, GitBranch,
-  Globe, HardDrive, Home, Lock, Menu, Mic, Network, Palette, Plug, Radio,
-  Search, Settings, Shield, Smartphone, Sparkles, Target, Terminal, X,
-  ChevronRight
+  Globe, HardDrive, Home, Lock, Menu, Mic, Network, Palette, PanelLeftClose,
+  PanelLeftOpen, Plug, Radio, Search, Settings, Shield, Smartphone, Sparkles,
+  Target, Terminal, X, ChevronRight
 } from 'lucide-react';
 import { getApiBase } from '../../utils/apiConfig';
 import {
@@ -96,6 +96,16 @@ export default function JasperOs3Shell({
   const [activeNav, setActiveNav] = useState('home');
   const [activeToolId, setActiveToolId] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('jasper_os4_sidebar_collapsed') === 'true'; } catch { return false; }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem('jasper_os4_sidebar_collapsed', next ? 'true' : 'false'); } catch {}
+      return next;
+    });
+  };
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
 
@@ -330,31 +340,35 @@ export default function JasperOs3Shell({
 
   const activeNavObj = NAV_ITEMS.find(n => n.id === activeNav) || NAV_ITEMS[0];
 
-  const renderSidebarContent = () => (
+  const renderSidebarContent = (compact = false) => (
     <div className="flex flex-col h-full">
       {/* Brand Header */}
-      <div className="px-4 py-4 border-b border-white/[0.06] flex items-center justify-between">
-        <button onClick={() => handleNavigate('home')} className="flex items-center gap-2.5 cursor-pointer text-left">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500/30 to-violet-500/30 border border-cyan-400/40 flex items-center justify-center">
+      <div className={`${compact ? 'px-2.5 justify-center' : 'px-4 justify-between'} py-3.5 border-b border-white/[0.06] flex items-center gap-2`}>
+        <button onClick={() => handleNavigate('home')} className="flex items-center gap-2.5 cursor-pointer text-left min-w-0" title="J.A.S.P.E.R. OS 4.0 Home">
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500/30 to-violet-500/30 border border-cyan-400/40 flex items-center justify-center shrink-0">
             <Cpu size={16} className="text-cyan-300" />
           </div>
-          <div>
-            <div className="text-xs font-semibold tracking-[0.16em] text-white">J.A.S.P.E.R.</div>
-            <div className="text-[9px] font-mono text-cyan-400/90 tracking-widest">OS 4.0 · CORE</div>
-          </div>
+          {!compact && (
+            <div className="min-w-0">
+              <div className="text-xs font-semibold tracking-[0.16em] text-white truncate">J.A.S.P.E.R.</div>
+              <div className="text-[9px] font-mono text-cyan-400/90 tracking-widest">OS 4.0 · CORE</div>
+            </div>
+          )}
         </button>
-        <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-1 text-slate-400 hover:text-white cursor-pointer">
-          <X size={18} />
-        </button>
+        {!compact && (
+          <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-2 text-slate-400 hover:text-white cursor-pointer os4-touch-btn flex items-center justify-center" aria-label="Close navigation menu">
+            <X size={18} />
+          </button>
+        )}
       </div>
 
       {/* 20-Item Grouped Navigation */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-0.5">
+      <nav className={`flex-1 overflow-y-auto ${compact ? 'px-2' : 'px-2.5'} py-2.5 space-y-0.5`}>
         {NAV_ITEMS.map((item, idx) => {
           const Icon = item.icon;
           const active = activeNav === item.id;
           const prevGroup = idx > 0 ? NAV_ITEMS[idx - 1].group : null;
-          const showGroupLabel = item.group !== prevGroup;
+          const showGroupLabel = !compact && item.group !== prevGroup;
           const agentPaused = ['automation', 'intelligence', 'sentinel'].includes(item.id) && osStatus?.agents?.[item.id]?.status === 'paused';
 
           return (
@@ -364,20 +378,25 @@ export default function JasperOs3Shell({
                   {item.group}
                 </div>
               )}
+              {compact && idx > 0 && item.group !== prevGroup && (
+                <div className="my-1.5 mx-1 border-t border-white/[0.06]" />
+              )}
               <button
                 onClick={() => handleNavigate(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs font-medium tracking-wide transition-all cursor-pointer border ${
+                title={item.label}
+                aria-label={item.label}
+                className={`w-full flex items-center ${compact ? 'justify-center px-2 py-2.5' : 'justify-between gap-2 px-3 py-2 lg:py-1.5'} rounded-xl text-xs font-medium tracking-wide transition-all cursor-pointer border relative ${
                   active
                     ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_16px_rgba(56,189,248,0.08)]'
                     : 'bg-transparent text-slate-400 border-transparent hover:bg-white/[0.04] hover:text-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
-                  <Icon size={14} className={active ? 'text-cyan-300' : (item.accent || 'text-slate-400')} />
-                  <span className="truncate">{item.label}</span>
+                  <Icon size={compact ? 17 : 14} className={active ? 'text-cyan-300' : (item.accent || 'text-slate-400')} />
+                  {!compact && <span className="truncate">{item.label}</span>}
                 </span>
                 {['automation', 'intelligence', 'sentinel'].includes(item.id) && (
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${agentPaused ? 'bg-slate-600' : AGENT_META[item.id].dotClass}`} />
+                  <span className={`${compact ? 'absolute top-1.5 right-1.5' : ''} w-1.5 h-1.5 rounded-full shrink-0 ${agentPaused ? 'bg-slate-600' : AGENT_META[item.id].dotClass}`} />
                 )}
               </button>
             </React.Fragment>
@@ -385,47 +404,62 @@ export default function JasperOs3Shell({
         })}
       </nav>
 
-      {/* Footer Status */}
-      <div className="p-3 border-t border-white/[0.06] space-y-2">
-        <button
-          onClick={() => { setPaletteOpen(true); setMobileMenuOpen(false); }}
-          className="w-full px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] text-slate-400 flex items-center justify-between cursor-pointer"
-        >
-          <span className="flex items-center gap-2"><Search size={12} /> Command Palette</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/40 border border-white/10">Ctrl+K</span>
-        </button>
-        <div className="flex items-center justify-between px-1 text-[10px] font-mono text-slate-500">
-          <span>{osStatus?.environment || 'connecting'}</span>
-          <span className="text-emerald-400">{osStatus ? 'SYNCED' : 'LOCAL'}</span>
-        </div>
+      {/* Footer Status & Expand/Collapse */}
+      <div className="p-2.5 border-t border-white/[0.06] space-y-2">
+        {!compact ? (
+          <>
+            <button
+              onClick={() => { setPaletteOpen(true); setMobileMenuOpen(false); }}
+              className="w-full px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] text-slate-400 flex items-center justify-between cursor-pointer"
+            >
+              <span className="flex items-center gap-2"><Search size={12} /> Command Palette</span>
+              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/40 border border-white/10">Ctrl+K</span>
+            </button>
+            <div className="flex items-center justify-between px-1 text-[10px] font-mono text-slate-500">
+              <span>{osStatus?.environment || 'connecting'}</span>
+              <span className="text-emerald-400">{osStatus ? 'SYNCED' : 'LOCAL'}</span>
+            </div>
+          </>
+        ) : (
+          <button
+            onClick={() => setPaletteOpen(true)}
+            title="Command Palette (Ctrl+K)"
+            className="w-full py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 flex items-center justify-center cursor-pointer"
+          >
+            <Search size={15} />
+          </button>
+        )}
       </div>
     </div>
   );
 
   return (
-    <div className="fixed inset-0 flex bg-[#070A10] text-slate-100 overflow-hidden font-sans select-none">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-60 shrink-0 flex-col border-r border-white/[0.07] bg-[#0A0E16]/95 backdrop-blur-xl">
-        {renderSidebarContent()}
+    <div className="fixed inset-0 h-[100dvh] w-full flex bg-[#070A10] text-slate-100 overflow-hidden font-sans select-none">
+      {/* Desktop Expandable / Collapsible Sidebar */}
+      <aside className={`hidden lg:flex ${sidebarCollapsed ? 'w-[68px]' : 'w-60 xl:w-64'} shrink-0 flex-col border-r border-white/[0.07] bg-[#0A0E16]/95 backdrop-blur-xl transition-[width] duration-200`}>
+        {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile / Tablet Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[70] lg:hidden flex">
-          <div className="w-64 max-w-[82vw] h-full bg-[#0A0E16] border-r border-white/[0.1] shadow-2xl">
-            {renderSidebarContent()}
+          <div className="w-72 max-w-[85vw] h-[100dvh] bg-[#0A0E16] border-r border-white/[0.1] shadow-2xl pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+            {renderSidebarContent(false)}
           </div>
           <div className="flex-1 bg-black/70 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
         </div>
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-hidden">
         {/* Top Command Header */}
-        <header className="h-14 shrink-0 px-4 lg:px-6 border-b border-white/[0.07] bg-[#090D15]/90 backdrop-blur-xl flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-1.5 rounded-lg text-slate-300 hover:bg-white/[0.06] cursor-pointer">
+        <header className="shrink-0 min-h-[3.5rem] os4-safe-header lg:px-6 border-b border-white/[0.07] bg-[#090D15]/90 backdrop-blur-xl flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-xl text-slate-300 hover:bg-white/[0.06] cursor-pointer os4-touch-btn flex items-center justify-center" aria-label="Open menu">
               <Menu size={18} />
+            </button>
+            <button onClick={toggleSidebar} className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer" title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label="Toggle sidebar">
+              {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
             <div className="flex items-center gap-2 text-xs min-w-0">
               <span className="font-mono text-[10px] text-slate-500 hidden sm:inline">JASPER OS 4.0</span>
@@ -497,8 +531,8 @@ export default function JasperOs3Shell({
         </header>
 
         {/* Scrollable View Stage */}
-        <main className="flex-1 overflow-y-auto px-4 lg:px-6 pt-5 pb-20 lg:pb-6 select-text">
-          <div className="max-w-[1440px] mx-auto">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden px-[var(--os4-gutter)] pt-4 sm:pt-5 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] lg:pb-6 select-text">
+          <div className="os4-stage-inner">
             {activeNav === 'home' && (
               <Os3HomeView
                 osStatus={osStatus}
@@ -576,7 +610,7 @@ export default function JasperOs3Shell({
               const BrowserComp = getToolById('jasperBrowser')?.component;
               return (
                 <Suspense fallback={<div className="p-10 text-center text-xs text-slate-400 font-mono">Loading AI Browser...</div>}>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-3 md:p-4 min-h-[600px]">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-2 sm:p-3 md:p-4 min-h-[60dvh] lg:min-h-[600px] os4-scroll-x">
                     {BrowserComp ? <BrowserComp /> : null}
                   </div>
                 </Suspense>
@@ -641,14 +675,14 @@ export default function JasperOs3Shell({
           </div>
         </main>
 
-        {/* Mobile Bottom Quick Navigation */}
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 h-14 bg-[#0A0E16]/95 border-t border-white/[0.08] backdrop-blur-xl flex items-center justify-around px-1 z-40">
+        {/* Mobile & Tablet Bottom Quick Navigation (Touch-Friendly + Safe Area) */}
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 os4-safe-bottom-nav bg-[#0A0E16]/95 border-t border-white/[0.08] backdrop-blur-xl flex items-center justify-around px-1 z-40">
           {[
             { id: 'home', label: 'Home', icon: Home },
+            { id: 'core', label: 'Core', icon: Cpu },
             { id: 'automation', label: 'Auto', icon: Terminal },
             { id: 'intelligence', label: 'Intel', icon: Brain },
-            { id: 'sentinel', label: 'Sentinel', icon: Shield },
-            { id: 'atlas', label: 'Atlas', icon: Compass }
+            { id: 'sentinel', label: 'Sentinel', icon: Shield }
           ].map(item => {
             const Icon = item.icon;
             const active = activeNav === item.id;
@@ -656,15 +690,23 @@ export default function JasperOs3Shell({
               <button
                 key={item.id}
                 onClick={() => handleNavigate(item.id)}
-                className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] cursor-pointer ${
-                  active ? 'text-cyan-300' : 'text-slate-400'
+                className={`flex flex-col items-center justify-center gap-0.5 min-w-[52px] min-h-[44px] px-1.5 py-1 text-[10px] rounded-xl cursor-pointer transition-colors ${
+                  active ? 'text-cyan-300 bg-cyan-500/10' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Icon size={17} />
-                <span>{item.label}</span>
+                <span className="leading-none">{item.label}</span>
               </button>
             );
           })}
+          <button
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex flex-col items-center justify-center gap-0.5 min-w-[52px] min-h-[44px] px-1.5 py-1 text-[10px] rounded-xl cursor-pointer text-slate-400 hover:text-white"
+            aria-label="More apps"
+          >
+            <Menu size={17} />
+            <span className="leading-none">More</span>
+          </button>
         </nav>
       </div>
 

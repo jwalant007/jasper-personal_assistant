@@ -160,10 +160,10 @@ export function Os4JasperLabView() {
       </div>
       {error && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">{error}</div>}
       <form onSubmit={handleRun} className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-4 space-y-3">
-        <div className="flex flex-wrap gap-2">
-          <input value={modelLabel} onChange={(e) => setModelLabel(e.target.value)} className="px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white font-mono" />
-          <input required value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Enter test prompt to benchmark..." className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white" />
-          <button type="submit" disabled={running} className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50">{running ? 'Testing...' : 'Run Benchmark'}</button>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+          <input value={modelLabel} onChange={(e) => setModelLabel(e.target.value)} className="w-full sm:w-44 px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white font-mono" />
+          <input required value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Enter test prompt to benchmark..." className="w-full sm:flex-1 px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white" />
+          <button type="submit" disabled={running} className="px-4 py-2.5 sm:py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50">{running ? 'Testing...' : 'Run Benchmark'}</button>
         </div>
       </form>
       <div className="space-y-2.5">
@@ -285,12 +285,12 @@ export function Os4DeviceManagerView() {
       </div>
       {error && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">{error}</div>}
       <form onSubmit={handlePair} className="rounded-2xl border border-white/[0.08] bg-[#0D1119]/90 p-4 space-y-3">
-        <div className="flex flex-wrap gap-2">
-          <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Device name (e.g. Pixel 9)" className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white" />
-          <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+          <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Device name (e.g. Pixel 9)" className="w-full sm:flex-1 px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white" />
+          <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="w-full sm:w-auto px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white">
             <option value="android">Android</option><option value="windows">Windows</option><option value="linux">Linux</option><option value="smart_tv">Smart TV</option><option value="smartwatch">Smartwatch</option><option value="iot">IoT</option>
           </select>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#05080F] text-xs font-semibold flex items-center gap-1 cursor-pointer"><Plus size={13} /> Pair Device</button>
+          <button type="submit" className="px-4 py-2.5 sm:py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#05080F] text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"><Plus size={13} /> Pair Device</button>
         </div>
         <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
           <input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} className="accent-sky-400" />
@@ -373,9 +373,9 @@ export function Os4LocalAiAndBackupPanels() {
         {err && <div className="text-[11px] text-amber-300">{err}</div>}
         <form onSubmit={handleBackup} className="space-y-2">
           <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Backup label" className="w-full px-3 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white" />
-          <div className="flex gap-2">
-            <input type="password" required minLength={8} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="Passphrase (min 8 chars, never stored)" className="flex-1 px-3 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white" />
-            <button type="submit" className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">Backup</button>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input type="password" required minLength={8} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="Passphrase (min 8 chars, never stored)" className="w-full sm:flex-1 px-3 py-2 sm:py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white" />
+            <button type="submit" className="px-4 py-2 sm:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer shrink-0">Backup</button>
           </div>
         </form>
         <div className="space-y-1.5 max-h-32 overflow-y-auto">

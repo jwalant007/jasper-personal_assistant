@@ -54,7 +54,7 @@ export function Os3CreativeStudioView({ onClose, handoffPrompt }) {
       )}
 
       <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0D1119] p-12 text-center text-xs text-slate-400 font-mono">Loading Creative Studio...</div>}>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-3 md:p-4 min-h-[560px]">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-2 sm:p-3 md:p-4 min-h-[55dvh] lg:min-h-[560px] os4-scroll-x">
           {mode === 'image' ? (
             <ImageGeneratorWidget onClose={onClose} />
           ) : (
@@ -109,7 +109,7 @@ export function Os3ThreeDStudioView({ onClose, handoffPrompt }) {
       )}
 
       <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0D1119] p-12 text-center text-xs text-slate-400 font-mono">Loading 3D Studio...</div>}>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-3 md:p-4 min-h-[600px]">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-2 sm:p-3 md:p-4 min-h-[58dvh] lg:min-h-[600px] os4-scroll-x">
           {mode === 'hologram' ? (
             <HolographicAnswerModal onClose={onClose} />
           ) : (
@@ -157,7 +157,7 @@ export function Os3ArgosAtlasView({ onClose }) {
       </div>
 
       <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0D1119] p-12 text-center text-xs text-slate-400 font-mono">Loading Geospatial Engine...</div>}>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-2 md:p-3 min-h-[680px]">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/80 p-1.5 sm:p-2 md:p-3 min-h-[65dvh] lg:min-h-[680px] os4-scroll-x">
           {mode === 'atlas' ? (
             <MapsWidget onClose={onClose} initialTab="argos" />
           ) : (
