@@ -1328,6 +1328,13 @@ app.use('/api/os4', createOs4Router({
   phoneController
 }));
 
+// Mount ARGOS ATLAS Surveillance Intelligence Router (strictly behind AuthGuard & RBAC)
+const { createSurveillanceRouter } = require('./surveillanceRouter');
+app.use('/api/surveillance', createSurveillanceRouter({
+  dbManager,
+  agentEngine
+}));
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------

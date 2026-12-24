@@ -59,6 +59,7 @@ import {
   Download
 } from 'lucide-react';
 import { getLocation, watchLiveGps } from '../utils/locationService';
+const SurveillanceIntelligenceModule = React.lazy(() => import('./surveillance/SurveillanceIntelligenceModule'));
 import { geocodeAddress, getFastestRoute, calculateDistanceKm, generateShareLocationUrl, getNearbyPlaces } from '../utils/navigationService';
 import { speakDeviceAudio } from '../utils/speakDeviceAudio';
 import { getApiBase } from '../utils/apiConfig';
@@ -2948,8 +2949,9 @@ Nearest Overhead Recon: WorldView-3 in 16m (Maxar 0.31m Sub-Meter Optical)
             {[
               { id: 'map',        label: 'GLOBAL MAP',      emoji: '🗺️' },
               { id: 'satellite',  label: 'SATELLITE',       emoji: '🛰️' },
-              { id: 'osint',      label: 'OSINT LAYER',     emoji: '🔍' },
-              { id: 'geoanalysis',label: 'GEOANALYSIS',     emoji: '📐' },
+              { id: 'osint',        label: 'OSINT LAYER',     emoji: '🔍' },
+              { id: 'surveillance', label: 'SURVEILLANCE',    emoji: '📹' },
+              { id: 'geoanalysis',  label: 'GEOANALYSIS',     emoji: '📐' },
               { id: 'tracker',    label: 'LOC TRACKER',     emoji: '📍' },
               { id: 'reports',    label: 'INTEL REPORTS',   emoji: '📋' },
               { id: 'ai',         label: 'AI ASSISTANT',    emoji: '🤖' },
@@ -3559,6 +3561,19 @@ Nearest Overhead Recon: WorldView-3 in 16m (Maxar 0.31m Sub-Meter Optical)
                 AI responses are analytical interpretations, not verified intelligence.
               </div>
             </div>
+          )}
+
+          {/* ═══ MODE: SURVEILLANCE INTELLIGENCE ══════════════════════════ */}
+          {argosMode === 'surveillance' && (
+            <React.Suspense fallback={
+              <div className="p-8 text-center rounded-2xl border border-slate-800 bg-slate-950 text-xs font-mono text-emerald-300">
+                Loading Surveillance Intelligence Module...
+              </div>
+            }>
+              <SurveillanceIntelligenceModule
+                initialCoords={argosCoords.lat && argosCoords.lon ? { lat: parseFloat(argosCoords.lat), lon: parseFloat(argosCoords.lon) } : null}
+              />
+            </React.Suspense>
           )}
 
           {/* ═══ DISCLAIMER ═════════════════════════════════════════════════ */}
