@@ -292,6 +292,37 @@ export default function IntelligenceCommandCenterWidget({ onClose }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TAB 1 — OVERVIEW
 // ═══════════════════════════════════════════════════════════════════════════════
+function normalizeLayers(payload) {
+  const raw = Array.isArray(payload) ? payload : payload?.layers;
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === 'object') {
+    return Object.entries(raw).map(([key, val]) =>
+      val && typeof val === 'object' ? { key, ...val } : { key, name: String(val) }
+    );
+  }
+  return [];
+}
+
+function normalizeSourceEntries(sources) {
+  if (!sources || sources.error) return [];
+  if (Array.isArray(sources.osintSources) || Array.isArray(sources.satelliteSources)) {
+    const osint = Array.isArray(sources.osintSources) ? sources.osintSources : [];
+    const sat = Array.isArray(sources.satelliteSources) ? sources.satelliteSources : [];
+    return [...osint, ...sat].map((s, idx) => ({
+      key: s?.key || s?.name || `source-${idx}`,
+      label: s?.name || s?.key || `Source ${idx + 1}`,
+      online: s === true || s?.online === true || s?.status === 'online',
+    }));
+  }
+  return Object.entries(sources)
+    .filter(([k]) => k !== 'success' && k !== 'timestamp' && k !== 'error')
+    .map(([k, v]) => ({
+      key: k,
+      label: k.replace(/_/g, ' '),
+      online: v === true || v?.online === true || v?.status === 'online',
+    }));
+}
+
 function OverviewTab({ addActivity, activity }) {
   const [sources, setSources] = useState(null);
   const [iss, setIss] = useState(null);
@@ -309,8 +340,8 @@ function OverviewTab({ addActivity, activity }) {
       .then(d => { setIss(d); addActivity('ISS telemetry received'); })
       .catch(() => {});
     apiRequest('/api/satellite/layers')
-      .then(d => setLayers(Array.isArray(d) ? d : d.layers || []))
-      .catch(() => {});
+      .then(d => setLayers(normalizeLayers(d)))
+      .catch(() => setLayers([]));
   }, [addActivity]);
 
   const handleScan = async () => {
@@ -329,9 +360,10 @@ function OverviewTab({ addActivity, activity }) {
     setScanning(false);
   };
 
-  const onlineCount = sources && !sources.error
-    ? Object.values(sources).filter(v => v === true || v?.online === true || v?.status === 'online').length
-    : 0;
+  const sourceEntries = normalizeSourceEntries(sources);
+  const onlineCount = sourceEntries.filter(s => s.online).length;
+  const layerList = Array.isArray(layers) ? layers : normalizeLayers(layers);
+  const activityList = Array.isArray(activity) ? activity : [];
 
   return (
     <div className="p-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -374,20 +406,17 @@ function OverviewTab({ addActivity, activity }) {
           <p className="text-red-400 text-xs font-mono">Source status unavailable</p>
         ) : sources ? (
           <div className="space-y-1.5">
-            {Object.entries(sources).map(([k, v]) => {
-              const online = v === true || v?.online === true || v?.status === 'online';
-              return (
-                <div key={k} className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-gray-400 uppercase">{k.replace(/_/g, ' ')}</span>
-                  <span className="flex items-center gap-1.5">
-                    <StatusDot online={online} />
-                    <span className={online ? 'text-emerald-400' : 'text-red-400'}>{online ? 'ONLINE' : 'OFFLINE'}</span>
-                  </span>
-                </div>
-              );
-            })}
+            {sourceEntries.map(({ key, label, online }) => (
+              <div key={key} className="flex items-center justify-between text-xs font-mono">
+                <span className="text-gray-400 uppercase">{label}</span>
+                <span className="flex items-center gap-1.5">
+                  <StatusDot online={online} />
+                  <span className={online ? 'text-emerald-400' : 'text-red-400'}>{online ? 'ONLINE' : 'OFFLINE'}</span>
+                </span>
+              </div>
+            ))}
             <p className="text-cyan-600 text-[10px] font-mono mt-2 border-t border-cyan-900/30 pt-2">
-              {onlineCount} sources active
+              {onlineCount} / {sourceEntries.length} sources active
             </p>
           </div>
         ) : (
@@ -412,11 +441,11 @@ function OverviewTab({ addActivity, activity }) {
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500">Altitude</span>
-              <span className="text-blue-300">{(iss.altitude || 408).toFixed(1)} km</span>
+              <span className="text-blue-300">{(iss.altitudeKm ?? iss.altitude ?? 408).toFixed(1)} km</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500">Velocity</span>
-              <span className="text-blue-300">{(iss.velocity || 27600).toFixed(0)} km/h</span>
+              <span className="text-blue-300">{(iss.velocityKmH ?? iss.velocity ?? 27600).toFixed(0)} km/h</span>
             </div>
             <a href="https://spotthestation.nasa.gov/" target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-1 text-blue-500 hover:text-blue-300 mt-2">
@@ -433,11 +462,11 @@ function OverviewTab({ addActivity, activity }) {
         <div className="flex items-center gap-2 text-gray-400 font-mono text-xs tracking-widest mb-3">
           <Activity size={12} /> ACTIVITY TIMELINE
         </div>
-        {activity.length === 0 ? (
+        {activityList.length === 0 ? (
           <p className="text-gray-600 text-xs font-mono">No recent activity</p>
         ) : (
           <div className="space-y-1.5">
-            {activity.map((a, i) => (
+            {activityList.map((a, i) => (
               <div key={i} className="flex gap-2 text-[10px] font-mono">
                 <span className="text-gray-600 shrink-0">{new Date(a.ts).toLocaleTimeString()}</span>
                 <span className="text-gray-300">{a.msg}</span>
@@ -452,13 +481,13 @@ function OverviewTab({ addActivity, activity }) {
         <div className="flex items-center gap-2 text-purple-400 font-mono text-xs tracking-widest mb-3">
           <Layers size={12} /> AVAILABLE SATELLITE LAYERS
         </div>
-        {layers.length === 0 ? (
+        {layerList.length === 0 ? (
           <p className="text-gray-500 text-xs font-mono">Loading layers...</p>
         ) : (
           <div className="flex flex-wrap gap-2">
-            {layers.map((l, i) => (
-              <span key={i} className="text-[10px] font-mono px-2 py-1 bg-purple-900/20 border border-purple-800/40 rounded text-purple-300">
-                {typeof l === 'string' ? l : l.name || l.id}
+            {layerList.map((l, i) => (
+              <span key={l?.key || l?.id || i} className="text-[10px] font-mono px-2 py-1 bg-purple-900/20 border border-purple-800/40 rounded text-purple-300">
+                {typeof l === 'string' ? l : l?.name || l?.id || l?.key}
               </span>
             ))}
           </div>
@@ -487,7 +516,7 @@ function OsintTab({ addActivity }) {
     addActivity(`OSINT search: "${query}" [${category}]`);
     try {
       const data = await apiRequest(`/api/osint/search?q=${encodeURIComponent(query)}`);
-      const raw = Array.isArray(data) ? data : data.results || data.items || [];
+      const raw = Array.isArray(data) ? data : (Array.isArray(data?.results) ? data.results : (Array.isArray(data?.items) ? data.items : []));
       setResults(raw);
       addActivity(`OSINT returned ${raw.length} results`);
     } catch (e) {
@@ -861,7 +890,7 @@ function SatelliteTab({ addActivity }) {
             iconSize: [14, 14], iconAnchor: [7, 7]
           });
           issMarkerRef.current = L.marker([lat, lon], { icon })
-            .bindPopup(`<b style="color:#3b82f6">ISS</b><br>Alt: ${(d.altitude||408).toFixed(1)} km<br>Vel: ${(d.velocity||27600).toFixed(0)} km/h`)
+            .bindPopup(`<b style="color:#3b82f6">ISS</b><br>Alt: ${(d.altitudeKm ?? d.altitude ?? 408).toFixed(1)} km<br>Vel: ${(d.velocityKmH ?? d.velocity ?? 27600).toFixed(0)} km/h`)
             .addTo(mapInstance.current);
         }
       } catch (e) {}
@@ -966,8 +995,8 @@ function SatelliteTab({ addActivity }) {
           <span className="text-blue-400 font-bold">▶ ISS LIVE</span>
           <span className="text-gray-400">Lat: <span className="text-blue-300">{(issPos.latitude||issPos.lat||0).toFixed(3)}°</span></span>
           <span className="text-gray-400">Lon: <span className="text-blue-300">{(issPos.longitude||issPos.lon||0).toFixed(3)}°</span></span>
-          <span className="text-gray-400">Alt: <span className="text-blue-300">{(issPos.altitude||408).toFixed(1)} km</span></span>
-          <span className="text-gray-400">Vel: <span className="text-blue-300">{(issPos.velocity||27600).toFixed(0)} km/h</span></span>
+          <span className="text-gray-400">Alt: <span className="text-blue-300">{(issPos.altitudeKm ?? issPos.altitude ?? 408).toFixed(1)} km</span></span>
+          <span className="text-gray-400">Vel: <span className="text-blue-300">{(issPos.velocityKmH ?? issPos.velocity ?? 27600).toFixed(0)} km/h</span></span>
         </div>
       )}
 
@@ -1163,7 +1192,7 @@ function GeoAnalysisTab({ addActivity }) {
             <div className="bg-gray-900/60 border border-yellow-900/40 rounded-lg p-4">
               <p className="font-mono text-xs text-yellow-600 mb-2 tracking-widest">▶ NEARBY INFRASTRUCTURE</p>
               <div className="space-y-1.5 max-h-56 overflow-y-auto scrollbar-thin">
-                {(Array.isArray(data.infra) ? data.infra : data.infra.elements || data.infra.features || []).slice(0, 20).map((el, i) => {
+                {(Array.isArray(data.infra) ? data.infra : (Array.isArray(data.infra.elements) ? data.infra.elements : (Array.isArray(data.infra.features) ? data.infra.features : []))).slice(0, 20).map((el, i) => {
                   const tags = el.tags || el.properties || {};
                   const name = tags.name || tags.amenity || tags.shop || el.type || 'Unknown';
                   const cat = Object.keys(categoryIcons).find(c => tags[c]) || 'amenity';
@@ -1184,7 +1213,7 @@ function GeoAnalysisTab({ addActivity }) {
             <div className="bg-gray-900/60 border border-purple-900/40 rounded-lg p-4 md:col-span-2">
               <p className="font-mono text-xs text-purple-500 mb-2 tracking-widest">▶ WIKIPEDIA GEO CONTEXT</p>
               <div className="space-y-2 max-h-48 overflow-y-auto scrollbar-thin">
-                {(Array.isArray(data.wiki) ? data.wiki : data.wiki.geonames || data.wiki.results || []).slice(0, 8).map((w, i) => (
+                {(Array.isArray(data.wiki) ? data.wiki : (Array.isArray(data.wiki.geonames) ? data.wiki.geonames : (Array.isArray(data.wiki.results) ? data.wiki.results : []))).slice(0, 8).map((w, i) => (
                   <div key={i} className="border border-gray-800 rounded p-3">
                     <div className="flex items-start justify-between gap-2">
                       <h4 className="font-mono text-xs text-purple-300">{w.title || w.name}</h4>
@@ -1271,7 +1300,8 @@ function EnvironmentTab({ addActivity }) {
   };
 
   const env = envData?.current || envData || {};
-  const forecast = envData?.forecast || envData?.daily || [];
+  const rawForecast = envData?.forecast ?? envData?.daily ?? [];
+  const forecast = Array.isArray(rawForecast) ? rawForecast : [];
 
   const weatherFields = [
     { key: ['temperature','temp'],    label: 'Temperature',  icon: <Thermometer size={14}/>, unit: '°C', color: 'text-orange-400' },
@@ -1433,8 +1463,9 @@ function ReportsTab({ addActivity }) {
     setLoading(true);
     try {
       const d = await apiRequest('/api/intelligence/reports');
-      setReports(Array.isArray(d) ? d : d.reports || []);
-      addActivity(`${Array.isArray(d) ? d.length : d.reports?.length || 0} reports loaded`);
+      const list = Array.isArray(d) ? d : (Array.isArray(d?.reports) ? d.reports : []);
+      setReports(list);
+      addActivity(`${list.length} reports loaded`);
     } catch (e) {
       addActivity(`Reports load error: ${e.message}`, 'error');
     }
