@@ -262,17 +262,21 @@ test('Surveillance router enforces RBAC, encryption, privacy policy, and alerts'
   }
 });
 
-test('Public camera discovery returns real TfL JamCam and Digitraffic feeds', async () => {
-  const res = await surveillance.discoverPublicCameras({ provider: 'all', availableOnly: true, limit: 10 });
+test('Public camera discovery returns real global feeds interleaved across providers', async () => {
+  const res = await surveillance.discoverPublicCameras({ provider: 'all', availableOnly: true, limit: 15 });
   assert.ok(Array.isArray(res.providers));
-  assert.ok(res.providers.some(p => p.id === 'tfl'));
-  assert.ok(res.providers.some(p => p.id === 'digitraffic'));
-  // If online in this environment, verify real feed URLs and GPS coords
+  for (const id of ['tfl', 'digitraffic', 'hongkong', 'austin', 'singapore']) {
+    assert.ok(res.providers.some(p => p.id === id), `Expected provider ${id}`);
+  }
   const onlineProviders = res.providers.filter(p => p.status === 'online');
   if (onlineProviders.length > 0) {
     assert.ok(res.cameras.length > 0);
     assert.ok(res.cameras[0].feedUrl.startsWith('https://'));
     assert.ok(Number.isFinite(res.cameras[0].lat));
     assert.ok(Number.isFinite(res.cameras[0].lon));
+    if (onlineProviders.length >= 2) {
+      const distinctInTop5 = new Set(res.cameras.slice(0, 5).map(c => c.provider));
+      assert.ok(distinctInTop5.size >= 2, 'Top results should interleave multiple countries/providers');
+    }
   }
 });

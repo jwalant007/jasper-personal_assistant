@@ -84,6 +84,9 @@ function createSurveillanceRouter(deps = {}) {
       providers: [
         { id: 'tfl', name: 'Transport for London (JamCam)', authRequired: false, license: 'OGL v2' },
         { id: 'digitraffic', name: 'Fintraffic Digitraffic (Finland)', authRequired: false, license: 'CC BY 4.0' },
+        { id: 'hongkong', name: 'Hong Kong Transport Dept', authRequired: false, license: 'DATA.GOV.HK' },
+        { id: 'austin', name: 'Austin TX Mobility DOT', authRequired: false, license: 'Public Domain' },
+        { id: 'singapore', name: 'Singapore LTA (data.gov.sg)', authRequired: false, license: 'SG Open Data' },
         {
           id: 'windy',
           name: 'Windy Webcams API v3',

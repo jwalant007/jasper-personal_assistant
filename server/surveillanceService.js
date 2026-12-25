@@ -3,9 +3,12 @@
  *
  * Strictly ethical, authorized-only camera management and public discovery:
  *   - Discovers real, officially published public traffic/weather cameras:
- *       1. Transport for London (TfL) JamCam Open API (no key required)
+ *       1. Transport for London (TfL) JamCam Open API (UK, no key required)
  *       2. Fintraffic Digitraffic Weathercam API (Finland, CC BY 4.0)
- *       3. Windy Webcams API v3 (only when WINDY_API_KEY env var is configured)
+ *       3. Hong Kong Transport Dept Traffic Snapshot XML (HK Gov Open Data)
+ *       4. City of Austin TX Mobility CCTV API (US Open Data)
+ *       5. Singapore LTA Traffic Images API (data.gov.sg, no key required)
+ *       6. Windy Webcams API v3 (only when WINDY_API_KEY env var is configured)
  *   - Manages user-owned / explicitly authorized cameras (HTTPS/MJPEG/HLS/MP4,
  *     RTSP, ONVIF, and consent-gated local webcam)
  *   - Encrypts private camera credentials at rest using AES-256-GCM
@@ -1102,8 +1105,183 @@ function recordSnapshotEvent({ cameraId, cameraName, byteSize = 0, sha256 = null
 const discoveryCache = {
   tfl: { ts: 0, data: [] },
   digitraffic: { ts: 0, data: [] },
+  hongkong: { ts: 0, data: [] },
+  austin: { ts: 0, data: [] },
+  singapore: { ts: 0, data: [] },
   windy: { ts: 0, data: [] }
 };
+
+function decodeXmlEntities(str = '') {
+  return String(str)
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+function extractXmlTag(block, tag) {
+  const m = block.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'));
+  return m ? decodeXmlEntities(m[1].trim()) : '';
+}
+
+async function fetchHongKongCameras(forceRefresh = false) {
+  if (!forceRefresh && discoveryCache.hongkong.data.length > 0 && Date.now() - discoveryCache.hongkong.ts < DISCOVERY_CACHE_TTL_MS) {
+    return { ok: true, cached: true, cameras: discoveryCache.hongkong.data, checkedAt: new Date(discoveryCache.hongkong.ts).toISOString() };
+  }
+  try {
+    const res = await fetch('https://static.data.gov.hk/td/traffic-snapshot-images/code/Traffic_Camera_Locations_En.xml', {
+      headers: { 'User-Agent': 'JASPER-ArgosAtlas/1.0' },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) throw new Error(`HK Gov API HTTP ${res.status}`);
+    const xml = await res.text();
+    const blocks = xml.match(/<image>[\s\S]*?<\/image>/gi) || [];
+    const checkedAt = new Date().toISOString();
+    const list = blocks.map((b) => {
+      const key = extractXmlTag(b, 'key');
+      const region = extractXmlTag(b, 'region');
+      const district = extractXmlTag(b, 'district');
+      const desc = extractXmlTag(b, 'description');
+      const lat = Number(extractXmlTag(b, 'latitude'));
+      const lon = Number(extractXmlTag(b, 'longitude'));
+      const url = extractXmlTag(b, 'url');
+      if (!key || !url || !url.startsWith('https://')) return null;
+      return {
+        id: `hk_${key}`,
+        externalId: key,
+        name: desc || `HK Traffic Cam ${key}`,
+        provider: 'hongkong',
+        providerName: 'Hong Kong Transport Dept',
+        license: 'DATA.GOV.HK Open Data Licence',
+        category: 'traffic',
+        location: [district, region, 'Hong Kong'].filter(Boolean).join(', '),
+        lat,
+        lon,
+        feedUrl: url,
+        videoUrl: '',
+        feedKind: 'public_live',
+        playbackMode: 'direct_browser',
+        status: 'online',
+        available: true,
+        lastConnectedAt: checkedAt,
+        lastCheckedAt: checkedAt
+      };
+    }).filter(c => c && Number.isFinite(c.lat) && Number.isFinite(c.lon));
+
+    discoveryCache.hongkong = { ts: Date.now(), data: list };
+    return { ok: true, cached: false, cameras: list, checkedAt: new Date(discoveryCache.hongkong.ts).toISOString() };
+  } catch (err) {
+    return { ok: false, error: err.message, cameras: discoveryCache.hongkong.data || [], checkedAt: new Date().toISOString() };
+  }
+}
+
+async function fetchAustinCameras(forceRefresh = false) {
+  if (!forceRefresh && discoveryCache.austin.data.length > 0 && Date.now() - discoveryCache.austin.ts < DISCOVERY_CACHE_TTL_MS) {
+    return { ok: true, cached: true, cameras: discoveryCache.austin.data, checkedAt: new Date(discoveryCache.austin.ts).toISOString() };
+  }
+  try {
+    const res = await fetch('https://data.austintexas.gov/resource/b4k4-adkb.json?camera_status=TURNED_ON', {
+      headers: { 'User-Agent': 'JASPER-ArgosAtlas/1.0' },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) throw new Error(`Austin DOT API HTTP ${res.status}`);
+    const rows = await res.json();
+    const checkedAt = new Date().toISOString();
+    const list = (Array.isArray(rows) ? rows : []).map((row) => {
+      const coords = row?.location?.coordinates || [];
+      const lon = Number(coords[0]);
+      const lat = Number(coords[1]);
+      const url = row.screenshot_address || '';
+      if (!row.camera_id || !url.startsWith('https://')) return null;
+      return {
+        id: `atx_${row.camera_id}`,
+        externalId: String(row.camera_id),
+        name: String(row.location_name || `Austin Cam ${row.camera_id}`).trim(),
+        provider: 'austin',
+        providerName: 'Austin TX Mobility DOT',
+        license: 'City of Austin Open Data (Public Domain)',
+        category: 'traffic',
+        location: [row.signal_eng_area ? `${row.signal_eng_area} Austin` : 'Austin', 'TX, USA'].join(', '),
+        lat,
+        lon,
+        feedUrl: url,
+        videoUrl: '',
+        feedKind: 'public_live',
+        playbackMode: 'direct_browser',
+        status: row.camera_status === 'TURNED_ON' ? 'online' : 'offline',
+        available: row.camera_status === 'TURNED_ON',
+        lastConnectedAt: row.modified_date || checkedAt,
+        lastCheckedAt: checkedAt
+      };
+    }).filter(c => c && Number.isFinite(c.lat) && Number.isFinite(c.lon));
+
+    discoveryCache.austin = { ts: Date.now(), data: list };
+    return { ok: true, cached: false, cameras: list, checkedAt: new Date(discoveryCache.austin.ts).toISOString() };
+  } catch (err) {
+    return { ok: false, error: err.message, cameras: discoveryCache.austin.data || [], checkedAt: new Date().toISOString() };
+  }
+}
+
+async function fetchSingaporeCameras(forceRefresh = false) {
+  // Shorter cache TTL (60s) because Singapore rotates signed image URLs frequently
+  if (!forceRefresh && discoveryCache.singapore.data.length > 0 && Date.now() - discoveryCache.singapore.ts < 60 * 1000) {
+    return { ok: true, cached: true, cameras: discoveryCache.singapore.data, checkedAt: new Date(discoveryCache.singapore.ts).toISOString() };
+  }
+  try {
+    const res = await fetch('https://api.data.gov.sg/v1/transport/traffic-images', {
+      headers: { 'User-Agent': 'JASPER-ArgosAtlas/1.0' },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) throw new Error(`Singapore API HTTP ${res.status}`);
+    const data = await res.json();
+    const cams = data?.items?.[0]?.cameras || [];
+    const checkedAt = new Date().toISOString();
+    const list = cams.map((c) => {
+      const lat = Number(c?.location?.latitude);
+      const lon = Number(c?.location?.longitude);
+      if (!c.camera_id || !c.image || !c.image.startsWith('https://')) return null;
+      const resLabel = c.image_metadata ? ` (${c.image_metadata.width}×${c.image_metadata.height})` : '';
+      return {
+        id: `sg_${c.camera_id}`,
+        externalId: String(c.camera_id),
+        name: `Singapore LTA Cam ${c.camera_id}${resLabel}`,
+        provider: 'singapore',
+        providerName: 'Singapore LTA (data.gov.sg)',
+        license: 'Singapore Open Data Licence',
+        category: 'traffic',
+        location: 'Singapore Expressway Network',
+        lat,
+        lon,
+        feedUrl: c.image,
+        videoUrl: '',
+        feedKind: 'public_live',
+        playbackMode: 'direct_browser',
+        status: 'online',
+        available: true,
+        lastConnectedAt: c.timestamp || data?.items?.[0]?.timestamp || checkedAt,
+        lastCheckedAt: checkedAt
+      };
+    }).filter(c => c && Number.isFinite(c.lat) && Number.isFinite(c.lon));
+
+    discoveryCache.singapore = { ts: Date.now(), data: list };
+    return { ok: true, cached: false, cameras: list, checkedAt: new Date(discoveryCache.singapore.ts).toISOString() };
+  } catch (err) {
+    return { ok: false, error: err.message, cameras: discoveryCache.singapore.data || [], checkedAt: new Date().toISOString() };
+  }
+}
+
+function interleaveGroups(groups) {
+  const result = [];
+  let maxLen = 0;
+  for (const g of groups) if (g.length > maxLen) maxLen = g.length;
+  for (let i = 0; i < maxLen; i++) {
+    for (const g of groups) {
+      if (i < g.length) result.push(g[i]);
+    }
+  }
+  return result;
+}
 
 function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
@@ -1269,70 +1447,72 @@ async function fetchWindyCameras(q = '') {
   }
 }
 
-async function discoverPublicCameras({ provider = 'all', q = '', category = 'all', availableOnly = false, lat = null, lon = null, radiusKm = null, limit = 60, refresh = false } = {}) {
+async function discoverPublicCameras({ provider = 'all', q = '', category = 'all', availableOnly = false, lat = null, lon = null, radiusKm = null, limit = 120, refresh = false } = {}) {
   const providersMeta = [];
-  let combined = [];
+  const providerGroups = [];
 
   const wantTfl = provider === 'all' || provider === 'tfl';
   const wantFin = provider === 'all' || provider === 'digitraffic';
+  const wantHk = provider === 'all' || provider === 'hongkong';
+  const wantAustin = provider === 'all' || provider === 'austin';
+  const wantSg = provider === 'all' || provider === 'singapore';
   const wantWindy = provider === 'all' || provider === 'windy';
 
-  const [tflRes, finRes, windyRes] = await Promise.all([
+  const [tflRes, finRes, hkRes, austinRes, sgRes, windyRes] = await Promise.all([
     wantTfl ? fetchTflCameras(refresh) : Promise.resolve(null),
     wantFin ? fetchDigitrafficCameras(refresh) : Promise.resolve(null),
+    wantHk ? fetchHongKongCameras(refresh) : Promise.resolve(null),
+    wantAustin ? fetchAustinCameras(refresh) : Promise.resolve(null),
+    wantSg ? fetchSingaporeCameras(refresh) : Promise.resolve(null),
     wantWindy ? fetchWindyCameras(q) : Promise.resolve(null)
   ]);
 
-  if (tflRes) {
+  const register = (id, name, res) => {
+    if (!res) return;
     providersMeta.push({
-      id: 'tfl',
-      name: 'Transport for London (JamCam)',
-      status: tflRes.ok ? 'online' : 'offline',
-      totalAvailable: tflRes.cameras.length,
-      cached: Boolean(tflRes.cached),
-      error: tflRes.error || null,
-      checkedAt: tflRes.checkedAt
+      id,
+      name,
+      status: res.ok ? 'online' : (res.status || 'offline'),
+      totalAvailable: res.cameras.length,
+      cached: Boolean(res.cached),
+      error: res.error || null,
+      checkedAt: res.checkedAt
     });
-    combined = combined.concat(tflRes.cameras);
-  }
-  if (finRes) {
-    providersMeta.push({
-      id: 'digitraffic',
-      name: 'Fintraffic Digitraffic (Finland)',
-      status: finRes.ok ? 'online' : 'offline',
-      totalAvailable: finRes.cameras.length,
-      cached: Boolean(finRes.cached),
-      error: finRes.error || null,
-      checkedAt: finRes.checkedAt
-    });
-    combined = combined.concat(finRes.cameras);
-  }
-  if (windyRes) {
-    providersMeta.push({
-      id: 'windy',
-      name: 'Windy Webcams API v3',
-      status: windyRes.ok ? 'online' : (windyRes.status || 'offline'),
-      totalAvailable: windyRes.cameras.length,
-      error: windyRes.error || null,
-      checkedAt: windyRes.checkedAt
-    });
-    combined = combined.concat(windyRes.cameras);
-  }
+    if (res.cameras.length > 0) providerGroups.push(res.cameras);
+  };
 
+  register('tfl', 'Transport for London (JamCam)', tflRes);
+  register('digitraffic', 'Fintraffic Digitraffic (Finland)', finRes);
+  register('hongkong', 'Hong Kong Transport Dept', hkRes);
+  register('austin', 'Austin TX Mobility DOT', austinRes);
+  register('singapore', 'Singapore LTA (data.gov.sg)', sgRes);
+  register('windy', 'Windy Webcams API v3', windyRes);
+
+  // Interleave across countries when browsing all so users see a diverse global feed immediately
   const query = String(q || '').trim().toLowerCase();
-  if (query) {
-    combined = combined.filter(c =>
-      c.name.toLowerCase().includes(query) ||
-      c.location.toLowerCase().includes(query) ||
-      c.providerName.toLowerCase().includes(query)
-    );
-  }
-  if (category && category !== 'all') {
-    combined = combined.filter(c => c.category === category);
-  }
-  if (availableOnly) {
-    combined = combined.filter(c => c.available);
-  }
+  const filterList = (list) => {
+    let out = list;
+    if (query) {
+      out = out.filter(c =>
+        c.name.toLowerCase().includes(query) ||
+        c.location.toLowerCase().includes(query) ||
+        c.providerName.toLowerCase().includes(query)
+      );
+    }
+    if (category && category !== 'all') {
+      out = out.filter(c => c.category === category);
+    }
+    if (availableOnly) {
+      out = out.filter(c => c.available);
+    }
+    return out;
+  };
+
+  const filteredGroups = providerGroups.map(g => filterList(g)).filter(g => g.length > 0);
+  // Keep live cameras ahead of offline inside each provider group
+  for (const g of filteredGroups) g.sort((a, b) => Number(b.available) - Number(a.available));
+  let combined = provider === 'all' ? interleaveGroups(filteredGroups) : filteredGroups.flat();
+
   const hasGeo = Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) && lat !== null && lon !== null;
   if (hasGeo) {
     const la = Number(lat);
@@ -1342,13 +1522,10 @@ async function discoverPublicCameras({ provider = 'all', q = '', category = 'all
       combined = combined.filter(c => c.distanceKm <= Number(radiusKm));
     }
     combined.sort((a, b) => a.distanceKm - b.distanceKm);
-  } else {
-    // Prefer online cameras first so users immediately see real live feeds
-    combined.sort((a, b) => Number(b.available) - Number(a.available));
   }
 
   const totalMatched = combined.length;
-  const maxLimit = Math.min(250, Math.max(1, Number(limit) || 60));
+  const maxLimit = Math.min(300, Math.max(1, Number(limit) || 120));
 
   return {
     providers: providersMeta,
@@ -1380,6 +1557,9 @@ async function generateAiSurveillanceSummary({ question = '', satelliteContext =
     publicProvidersCached: {
       tfl: discoveryCache.tfl.data.length,
       digitraffic: discoveryCache.digitraffic.data.length,
+      hongkong: discoveryCache.hongkong.data.length,
+      austin: discoveryCache.austin.data.length,
+      singapore: discoveryCache.singapore.data.length,
       windyConfigured: Boolean(process.env.WINDY_API_KEY)
     }
   };
@@ -1392,7 +1572,7 @@ async function generateAiSurveillanceSummary({ question = '', satelliteContext =
     `SURVEILLANCE AVAILABILITY BRIEFING (${new Date().toISOString()})`,
     `Registered Authorized Sources: ${stats.totalRegistered} | Online: ${stats.online} | Offline: ${stats.offline} | Auth Required: ${stats.authRequired} | RTSP Relay Needed: ${stats.requiresRelay} | Local Webcam Ready: ${stats.localReady} | Unchecked: ${stats.unknown}`,
     `Alerts: ${stats.unackedAlerts} unacknowledged | Active Rules: ${stats.activeRules} | Recent Scene Deltas: ${stats.sceneChangesDetected}`,
-    `Public Discovery Cache: TfL JamCam=${stats.publicProvidersCached.tfl}, Digitraffic=${stats.publicProvidersCached.digitraffic}, Windy API=${stats.publicProvidersCached.windyConfigured ? 'configured' : 'key required'}`
+    `Public Discovery Cache: TfL=${stats.publicProvidersCached.tfl}, Finland=${stats.publicProvidersCached.digitraffic}, HongKong=${stats.publicProvidersCached.hongkong}, AustinTX=${stats.publicProvidersCached.austin}, Singapore=${stats.publicProvidersCached.singapore}, Windy=${stats.publicProvidersCached.windyConfigured ? 'configured' : 'key required'}`
   ];
   if (failedCams.length > 0) {
     deterministicLines.push('', 'Technical Issues Detected:', ...failedCams);

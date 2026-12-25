@@ -246,7 +246,7 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
   const [providersMeta, setProvidersMeta] = useState([]);
   const [totalMatched, setTotalMatched] = useState(0);
   const [pinnedIds, setPinnedIds] = useState([]);
-  const [gridLayout, setGridLayout] = useState(2); // 1 | 2 | 3
+  const [gridLayout, setGridLayout] = useState(3); // 1 | 2 | 3 | 4
   const [autoRefreshSec, setAutoRefreshSec] = useState(15);
   const [refreshTick, setRefreshTick] = useState(Date.now());
   const [fullscreenCam, setFullscreenCam] = useState(null);
@@ -348,17 +348,17 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
         q: opts.q ?? discQuery,
         category: opts.category ?? discCategory,
         availableOnly: String(opts.availableOnly ?? discAvailOnly),
-        limit: String(opts.limit ?? 80),
+        limit: String(opts.limit ?? 120),
         refresh: String(Boolean(opts.refresh))
       });
       const data = await apiFetch(`/api/surveillance/discover?${params.toString()}`);
       setDiscovered(Array.isArray(data.cameras) ? data.cameras : []);
       setProvidersMeta(Array.isArray(data.providers) ? data.providers : []);
       setTotalMatched(Number(data.totalMatched) || 0);
-      // Auto-pin up to 3 real live feeds on first load if grid is empty
+      // Auto-pin 9 diverse live feeds across global providers on first load if grid is empty
       setPinnedIds(prev => {
         if (prev.length > 0) return prev;
-        const firstLive = (data.cameras || []).filter(c => c.available).slice(0, 3).map(c => c.id);
+        const firstLive = (data.cameras || []).filter(c => c.available).slice(0, 9).map(c => c.id);
         return firstLive;
       });
     } catch (e) {
@@ -370,7 +370,7 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
 
   useEffect(() => {
     loadCore();
-    runDiscovery({ limit: 80 });
+    runDiscovery({ limit: 120 });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-refresh JPEG frames in Live Grid
@@ -402,8 +402,20 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
         return prev.filter(id => id !== cam.id);
       }
       showToast(`Pinned "${cam.name}" to Live Grid`);
-      return [...prev, cam.id].slice(-9);
+      return [...prev, cam.id].slice(-24);
     });
+  };
+
+  const quickFillGrid = (count) => {
+    const live = discovered.filter(c => c.available).slice(0, count).map(c => c.id);
+    if (live.length === 0) {
+      showToast('No live public cameras loaded yet — click Discover first.');
+      return;
+    }
+    setPinnedIds(live);
+    if (count >= 16) setGridLayout(4);
+    else if (count >= 9) setGridLayout(3);
+    showToast(`Loaded ${live.length} live global cameras into grid`);
   };
 
   // Tactical Leaflet Map init
@@ -676,8 +688,9 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
 
   const gridColsClass =
     gridLayout === 1 ? 'grid-cols-1' :
-    gridLayout === 3 ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3' :
-    'grid-cols-1 md:grid-cols-2';
+    gridLayout === 2 ? 'grid-cols-1 md:grid-cols-2' :
+    gridLayout === 4 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4' :
+    'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3';
 
   const satDateLabel = new Date(Date.now() - satDaysAgo * 86400000).toISOString().slice(0, 10);
 
@@ -772,9 +785,9 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
       {subView === 'grid' && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] font-mono text-slate-400 mr-1">LAYOUT:</span>
-              {[1, 2, 3].map(n => (
+              {[1, 2, 3, 4].map(n => (
                 <button
                   key={n}
                   onClick={() => setGridLayout(n)}
@@ -785,6 +798,33 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
                   {n}×{n}
                 </button>
               ))}
+              <span className="text-[10px] font-mono text-slate-600 mx-1">|</span>
+              <button
+                onClick={() => quickFillGrid(9)}
+                className="px-2 py-1 rounded text-[10px] font-mono border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+              >
+                FILL 9
+              </button>
+              <button
+                onClick={() => quickFillGrid(16)}
+                className="px-2 py-1 rounded text-[10px] font-mono border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 cursor-pointer"
+              >
+                FILL 16
+              </button>
+              <button
+                onClick={() => quickFillGrid(24)}
+                className="px-2 py-1 rounded text-[10px] font-mono border border-purple-500/40 bg-purple-500/10 text-purple-300 hover:bg-purple-500/20 cursor-pointer"
+              >
+                FILL 24
+              </button>
+              {pinnedIds.length > 0 && (
+                <button
+                  onClick={() => setPinnedIds([])}
+                  className="px-2 py-1 rounded text-[10px] font-mono border border-slate-700 bg-black/40 text-slate-400 hover:text-rose-300 cursor-pointer"
+                >
+                  CLEAR
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <label className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5">
@@ -903,6 +943,15 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
               <button onClick={() => mapRef.current?.flyTo([60.1699, 24.9384], 7)} className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer">
                 Finland
               </button>
+              <button onClick={() => mapRef.current?.flyTo([22.3193, 114.1694], 11)} className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer">
+                HK
+              </button>
+              <button onClick={() => mapRef.current?.flyTo([30.2672, -97.7431], 11)} className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer">
+                Austin
+              </button>
+              <button onClick={() => mapRef.current?.flyTo([1.3521, 103.8198], 11)} className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer">
+                SG
+              </button>
             </div>
           </div>
 
@@ -930,7 +979,7 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
       {subView === 'discover' && (
         <div className="space-y-3">
           {/* Provider Status Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {providersMeta.map(p => (
               <div key={p.id} className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -967,10 +1016,13 @@ export default function SurveillanceIntelligenceModule({ initialCoords = null })
               />
             </div>
             <select value={discProvider} onChange={e => setDiscProvider(e.target.value)} className="bg-black border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-200">
-              <option value="all">All Providers</option>
-              <option value="tfl">TfL JamCam (London)</option>
+              <option value="all">All Global Providers</option>
+              <option value="tfl">TfL JamCam (London, UK)</option>
               <option value="digitraffic">Digitraffic (Finland)</option>
-              <option value="windy">Windy Webcams</option>
+              <option value="hongkong">Hong Kong Transport Dept</option>
+              <option value="austin">Austin TX DOT (USA)</option>
+              <option value="singapore">Singapore LTA (HD)</option>
+              <option value="windy">Windy Webcams (Key)</option>
             </select>
             <select value={discCategory} onChange={e => setDiscCategory(e.target.value)} className="bg-black border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-200">
               <option value="all">All Categories</option>
