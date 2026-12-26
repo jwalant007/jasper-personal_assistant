@@ -12,6 +12,9 @@ const https = require('https');
 class KnowledgeEngine {
   constructor() {
     this.geminiApiKey = process.env.GEMINI_API_KEY || '';
+    this.openaiApiKey = process.env.OPENAI_API_KEY || '';
+    this.openaiBaseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    this.openaiModel = process.env.OPENAI_MODEL || 'gpt-4o-mini';
   }
 
   setApiKey(key) {
@@ -28,17 +31,21 @@ class KnowledgeEngine {
     return Boolean(this.geminiApiKey && typeof this.geminiApiKey === 'string' && this.geminiApiKey.trim().length >= 20 && !/\s/.test(this.geminiApiKey.trim()));
   }
 
+  hasValidOpenAiKey() {
+    const key = process.env.OPENAI_API_KEY || this.openaiApiKey;
+    return Boolean(key && typeof key === 'string' && key.trim().length >= 16 && !/\s/.test(key.trim()));
+  }
+
   /**
    * Main entrypoint: Resolves ANY natural-language question or task directive.
    */
   async resolveUniversalQuery(query, options = {}) {
     if (!query || typeof query !== 'string') return null;
     const raw = query.trim();
-    const lower = raw.toLowerCase();
     const userName = options.userName || 'Sir';
 
-    // ── Tier 0: Direct Gemini Cloud execution if valid key is registered ──
-    const activeKey = options.apiKey || this.geminiApiKey;
+    // ── Tier 0a: Direct Gemini Cloud execution if valid key is registered ──
+    const activeKey = options.apiKey || process.env.GEMINI_API_KEY || this.geminiApiKey;
     if (activeKey && typeof activeKey === 'string' && activeKey.trim().length >= 20 && !/\s/.test(activeKey.trim())) {
       try {
         const geminiResult = await this.queryGeminiCloud(raw, activeKey, options);
@@ -46,7 +53,20 @@ class KnowledgeEngine {
           return geminiResult.trim();
         }
       } catch (err) {
-        console.warn('[KnowledgeEngine] Gemini cloud call failed, failing over to local reasoning:', err.message);
+        console.warn('[KnowledgeEngine] Gemini cloud call failed, failing over:', err.message);
+      }
+    }
+
+    // ── Tier 0b: Optional OpenAI-Compatible API fallback ──
+    const activeOpenAiKey = options.openaiApiKey || process.env.OPENAI_API_KEY || this.openaiApiKey;
+    if (activeOpenAiKey && typeof activeOpenAiKey === 'string' && activeOpenAiKey.trim().length >= 16 && !/\s/.test(activeOpenAiKey.trim())) {
+      try {
+        const oaiResult = await this.queryOpenAICompatibleCloud(raw, activeOpenAiKey.trim(), options);
+        if (oaiResult && oaiResult.trim()) {
+          return oaiResult.trim();
+        }
+      } catch (err) {
+        console.warn('[KnowledgeEngine] OpenAI-compatible fallback failed, failing over:', err.message);
       }
     }
 
@@ -68,20 +88,56 @@ class KnowledgeEngine {
       return taskResult;
     }
 
-    // ── Tier 4: Factual & Encyclopedic Q&A (Wikipedia REST Intelligence) ──
+    // ── Tier 4: Factual & Encyclopedic Q&A (Wikipedia REST + typo/keyword retry) ──
     const wikiResult = await this.queryWikipedia(raw);
     if (wikiResult && wikiResult.trim()) {
       return wikiResult.trim();
     }
 
-    // ── Tier 5: Live Web Search via DuckDuckGo ──
+    // ── Tier 5: Live Web Search via DuckDuckGo Instant Answer ──
     const webResult = await this.searchDuckDuckGo(raw);
     if (webResult && webResult.trim()) {
       return webResult.trim();
     }
 
-    // ── Tier 6: High-Quality Intelligent Fallback ──
-    return `I have analyzed your directive regarding "${raw}", ${userName}. All core subroutines stand ready to assist. For deep neural generative reasoning, you may also activate Gemini 2.0 Cloud by pasting a free API key from Google AI Studio directly here in chat.`;
+    // ── Tier 6: Honest, Secure Fallback (never asks users to paste API keys in chat) ──
+    return `I could not find a verified answer for "${raw}" using offline rules or open encyclopedic archives, ${userName}.\n\nNo cloud AI key is currently active on this server. To enable full AI reasoning, securely configure **GEMINI_API_KEY** (or **OPENAI_API_KEY**) in your **Render Dashboard → Environment Variables** and redeploy, or enter it inside **Settings → AI Models** (never paste API keys directly into chat).`;
+  }
+
+  /**
+   * Call an OpenAI-Compatible Chat Completions API (optional fallback)
+   */
+  async queryOpenAICompatibleCloud(prompt, apiKey, options = {}) {
+    const baseUrl = (options.openaiBaseUrl || process.env.OPENAI_BASE_URL || this.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const model = options.openaiModel || process.env.OPENAI_MODEL || this.openaiModel || 'gpt-4o-mini';
+    const systemPrompt = 'You are J.A.S.P.E.R., a concise, accurate, helpful personal AI assistant. Format responses with clean markdown.';
+
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.6,
+        max_tokens: 1500
+      }),
+      signal: AbortSignal.timeout(12000)
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`OpenAI-compatible API status ${res.status}: ${errBody.substring(0, 80)}`);
+    }
+
+    const data = await res.json();
+    const text = data?.choices?.[0]?.message?.content;
+    return text && typeof text === 'string' ? text.trim() : null;
   }
 
   /**
@@ -515,7 +571,65 @@ print("Reversed list:", items)            # [5, 4, 3, 2, 1]
   }
 
   /**
-   * Factual Knowledge via Wikipedia REST API
+   * Extract meaningful topic terms from a natural-language question
+   */
+  extractTopicKeywords(query) {
+    const stopwords = new Set([
+      'what', 'which', 'where', 'when', 'who', 'whom', 'whose', 'why', 'how',
+      'are', 'is', 'was', 'were', 'the', 'and', 'for', 'with', 'about', 'from',
+      'that', 'this', 'these', 'those', 'into', 'over', 'does', 'did', 'can',
+      'could', 'would', 'should', 'tell', 'explain', 'describe', 'define',
+      'give', 'list', 'show', 'name', 'components', 'component', 'parts', 'part',
+      'pieces', 'types', 'kinds', 'features', 'specs', 'specifications', 'inside',
+      'made', 'work', 'works', 'mean', 'meaning'
+    ]);
+    return String(query || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 3 && !stopwords.has(w));
+  }
+
+  /**
+   * Search Wikipedia with optional suggestion retry (strict relevance check)
+   */
+  async searchWikipediaTitles(term) {
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srinfo=suggestion&srlimit=5&srsearch=${encodeURIComponent(term)}&format=json&origin=*`;
+    const searchRes = await fetch(searchUrl, {
+      headers: { 'User-Agent': 'JasperPersonalAssistant/1.0 (contact@jasper.ai)' },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!searchRes.ok) return { hits: [], suggestion: null };
+    const searchData = await searchRes.json();
+    return {
+      hits: searchData?.query?.search || [],
+      suggestion: searchData?.query?.searchinfo?.suggestion || null
+    };
+  }
+
+  async fetchWikipediaSummary(title) {
+    const pageUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+    const pageRes = await fetch(pageUrl, {
+      headers: { 'User-Agent': 'JasperPersonalAssistant/1.0 (contact@jasper.ai)' },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!pageRes.ok) return null;
+    const pageData = await pageRes.json();
+    if (pageData.extract && pageData.extract.length > 30) {
+      let answer = `According to J.A.S.P.E.R. knowledge archives on **${pageData.title}**:\n\n${pageData.extract}`;
+      if (pageData.description) {
+        answer += `\n\n*${pageData.description}*`;
+      }
+      if (pageData.content_urls?.desktop?.page) {
+        answer += `\n\n*(Source: Wikipedia — ${pageData.content_urls.desktop.page})*`;
+      }
+      return answer;
+    }
+    return null;
+  }
+
+  /**
+   * Factual Knowledge via Wikipedia REST API with typo-suggestion & keyword retry
    */
   async queryWikipedia(query) {
     // Skip if query is an imperative drafting or creation request
@@ -523,50 +637,68 @@ print("Reversed list:", items)            # [5, 4, 3, 2, 1]
       return null;
     }
 
-    // Strip conversational lead-ins to identify core topic
+    // Strip conversational lead-ins and filler phrases to identify core topic
     const cleaned = query
       .replace(/^(who was|who is|who were|what was|what is|what are|tell me about|explain|describe|define|history of|where is|how does|how do|can you explain)\s+/i, '')
+      .replace(/^(the\s+)?(components|parts|elements|specs|features|types|kinds|list)\s+of\s+(a|an|the)?\s*/i, '')
       .replace(/[?.,!]+$/, '')
       .trim();
 
     if (!cleaned || cleaned.length < 2) return null;
 
+    const keywords = this.extractTopicKeywords(cleaned);
+
     try {
-      // 1. Search Wikipedia for best matching article
-      const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleaned)}&format=json&origin=*`;
-      const searchRes = await fetch(searchUrl, {
-        headers: { 'User-Agent': 'JasperPersonalAssistant/1.0 (contact@jasper.ai)' },
-        signal: AbortSignal.timeout(6000)
-      });
+      // 1. Try cleaned topic directly
+      let { hits, suggestion } = await this.searchWikipediaTitles(cleaned);
 
-      if (!searchRes.ok) return null;
-      const searchData = await searchRes.json();
-      const hits = searchData?.query?.search || [];
-      if (hits.length === 0) return null;
-
-      // Ensure top hit is relevant to the topic
-      const searchKeywords = cleaned.toLowerCase().split(/\s+/).filter(w => w.length > 2);
-      let topHit = hits.find(hit => {
-        const titleLower = hit.title.toLowerCase();
-        return searchKeywords.some(kw => titleLower.includes(kw));
-      }) || hits[0];
-
-      // 2. Fetch summary of top page
-      const pageUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topHit.title)}`;
-      const pageRes = await fetch(pageUrl, {
-        headers: { 'User-Agent': 'JasperPersonalAssistant/1.0 (contact@jasper.ai)' },
-        signal: AbortSignal.timeout(6000)
-      });
-
-      if (!pageRes.ok) return null;
-      const pageData = await pageRes.json();
-
-      if (pageData.extract && pageData.extract.length > 30) {
-        let answer = `According to J.A.S.P.E.R. knowledge archives on **${pageData.title}**:\n\n${pageData.extract}`;
-        if (pageData.description) {
-          answer += `\n\n*${pageData.description}*`;
+      // 2. If empty and Wikipedia offers a spelling suggestion, retry only if similar prefix/keyword exists
+      if (hits.length === 0 && suggestion && suggestion.toLowerCase() !== cleaned.toLowerCase()) {
+        const retry = await this.searchWikipediaTitles(suggestion);
+        const suggMatchesKeyword = keywords.some(kw => {
+          const prefix = kw.slice(0, Math.min(4, kw.length));
+          return retry.hits.some(h => h.title.toLowerCase().includes(prefix));
+        });
+        if (suggMatchesKeyword) {
+          hits = retry.hits;
         }
-        return answer;
+      }
+
+      // 3. Pick a genuinely relevant hit
+      const findRelevantHit = (list, kws) => {
+        if (!Array.isArray(list) || list.length === 0) return null;
+        return list.find(hit => {
+          const t = hit.title.toLowerCase();
+          return kws.some(kw => t.includes(kw));
+        }) || null;
+      };
+
+      let topHit = findRelevantHit(hits, keywords.length ? keywords : [cleaned.toLowerCase()]);
+
+      // 4. Fallback: search individual core keywords if full phrase missed (prefer exact title match, e.g. "jio" -> "Jio" over partial "Amar Dongol")
+      if (!topHit && keywords.length > 1) {
+        const keywordResults = await Promise.all(
+          keywords.slice(0, 3).map(async (kw) => {
+            const kwRes = await this.searchWikipediaTitles(kw);
+            const exact = kwRes.hits.find(h => h.title.toLowerCase() === kw);
+            const partial = findRelevantHit(kwRes.hits, [kw]);
+            return { kw, exact, partial };
+          })
+        );
+        const bestMatch =
+          keywordResults.find(r => r.exact)?.exact ||
+          keywordResults.find(r => r.partial)?.partial ||
+          null;
+        if (bestMatch) {
+          const summary = await this.fetchWikipediaSummary(bestMatch.title);
+          if (summary) {
+            return `I couldn't find an exact article for "${cleaned}", so here is the closest verified reference on **${bestMatch.title}**:\n\n${summary}`;
+          }
+        }
+      }
+
+      if (topHit) {
+        return await this.fetchWikipediaSummary(topHit.title);
       }
     } catch (err) {
       console.warn('[KnowledgeEngine] Wikipedia query error:', err.message);
