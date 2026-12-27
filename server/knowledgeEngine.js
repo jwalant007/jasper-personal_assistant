@@ -11,7 +11,7 @@ const https = require('https');
 
 class KnowledgeEngine {
   constructor() {
-    this.geminiApiKey = process.env.GEMINI_API_KEY || '';
+    this.geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
     this.openaiApiKey = process.env.OPENAI_API_KEY || '';
     this.openaiBaseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
     this.openaiModel = process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -45,7 +45,7 @@ class KnowledgeEngine {
     const userName = options.userName || 'Sir';
 
     // ── Tier 0a: Direct Gemini Cloud execution if valid key is registered ──
-    const activeKey = options.apiKey || process.env.GEMINI_API_KEY || this.geminiApiKey;
+    const activeKey = options.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || this.geminiApiKey;
     if (activeKey && typeof activeKey === 'string' && activeKey.trim().length >= 20 && !/\s/.test(activeKey.trim())) {
       try {
         const geminiResult = await this.queryGeminiCloud(raw, activeKey, options);
@@ -147,7 +147,7 @@ class KnowledgeEngine {
     const systemPrompt = `You are J.A.S.P.E.R. (Just Another Super Personal Assistant), an ultra-intelligent, eloquent, sophisticated British AI assistant created for Sir Jwalant.
 Answer with highest competence, depth, polish, and clarity. Format responses with clean GitHub-flavored markdown, bullet points, and code blocks where appropriate.`;
 
-    const models = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash-8b'];
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
     let lastError = null;
 
     for (const model of models) {

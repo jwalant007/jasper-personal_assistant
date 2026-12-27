@@ -119,7 +119,7 @@ async function getLocalAiStatus({ ollamaBridge } = {}) {
       installedModels: models
     },
     cloud: {
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
       openaiConfigured: Boolean(process.env.OPENAI_API_KEY)
     },
     offlineCapabilities: [

@@ -1,4 +1,4 @@
-import { getApiBase } from './apiConfig.js';
+import { getApiBase, isCloudMode } from './apiConfig.js';
 import { getLocation } from './locationService.js';
 
 const SYSTEM_INSTRUCTION = `
@@ -603,8 +603,18 @@ class GeminiClient {
   }
 
   async fetchLocalOllamaModels() {
+    // Ollama runs strictly on local desktop workstations — skip automatic probing in cloud mode
+    if (isCloudMode()) {
+      return this.availableOllamaModels || ['llama3.2:latest'];
+    }
+    const token = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_auth_token')) || '';
+    if (!token) {
+      return this.availableOllamaModels || ['llama3.2:latest'];
+    }
     try {
-      const res = await fetch(`${getApiBase()}/api/ollama/models`);
+      const res = await fetch(`${getApiBase()}/api/ollama/models`, {
+        headers: { 'x-jasper-token': token }
+      });
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.models) && data.models.length > 0) {

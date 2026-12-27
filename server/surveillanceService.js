@@ -59,6 +59,7 @@ let ephemeralFallbackKey = null;
 function getEncryptionKey() {
   const secret =
     process.env.JASPER_CAMERA_ENCRYPTION_KEY ||
+    process.env.JASPER_AUTH_TOKEN ||
     process.env.JASPER_AUTH_SECRET ||
     null;
   if (secret && secret.trim().length >= 4) {
@@ -66,7 +67,7 @@ function getEncryptionKey() {
   }
   if (!ephemeralFallbackKey) {
     ephemeralFallbackKey = crypto.randomBytes(32);
-    console.warn('[Surveillance] No JASPER_CAMERA_ENCRYPTION_KEY or JASPER_AUTH_SECRET set; using ephemeral key (stored credentials will not persist across restarts).');
+    console.warn('[Surveillance] No JASPER_CAMERA_ENCRYPTION_KEY or JASPER_AUTH_TOKEN set; using ephemeral key (stored credentials will not persist across restarts).');
   }
   return ephemeralFallbackKey;
 }

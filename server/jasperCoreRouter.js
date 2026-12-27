@@ -397,7 +397,8 @@ function createJasperCoreRouter(deps = {}) {
   if (cleanupTimer.unref) cleanupTimer.unref();
 
   function buildIntegrationStatus() {
-    const hasGemini = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10);
+    const geminiEnvKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+    const hasGemini = Boolean(geminiEnvKey.trim().length > 10);
     const hasOpenAi = Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim().length > 10);
     const hasTwilio = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN);
     const hasSpotify = Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
@@ -799,7 +800,7 @@ function createJasperCoreRouter(deps = {}) {
           name: 'JASPER Intelligence',
           role: 'Personal AI, Knowledge, Creativity & Everyday Assistance',
           status: settings.agentsEnabled.intelligence ? 'online' : 'paused',
-          providerReady: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY),
+          providerReady: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY),
           memoryCount: safeMemoryCount(userId),
           recentTasks: activity.filter(a => a.primaryAgent === 'intelligence' || (a.involvedAgents || []).includes('intelligence')).length
         },

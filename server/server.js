@@ -1047,8 +1047,8 @@ app.get('/api/system/health', (req, res) => {
     status: 'OPERATIONAL',
     app_name: 'J.A.S.P.E.R. OS',
     version: '3.0.0',
-    active_model_provider: process.env.GEMINI_API_KEY ? 'gemini' : (process.env.OPENAI_API_KEY ? 'openai' : 'local-or-client-key'),
-    active_model: process.env.GEMINI_API_KEY ? 'gemini-2.5-flash' : 'client-configured',
+    active_model_provider: (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) ? 'gemini' : (process.env.OPENAI_API_KEY ? 'openai' : 'local-or-client-key'),
+    active_model: (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) ? 'gemini-2.5-flash' : (process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : 'client-configured'),
     agents: {
       automation: 'ONLINE',
       intelligence: 'ONLINE',
@@ -4975,7 +4975,8 @@ app.post('/api/config/apikey', (req, res) => {
 });
 
 app.get('/api/config/apikey', (req, res) => {
-  const hasKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length >= 20);
+  const gKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  const hasKey = Boolean(gKey.trim().length >= 20);
   res.json({ configured: hasKey });
 });
 
