@@ -417,8 +417,8 @@ function createJasperCoreRouter(deps = {}) {
         category: 'AI Models',
         status: hasGemini ? 'configured' : 'user_key_required',
         detail: hasGemini
-          ? 'Server-side Gemini API key configured.'
-          : 'No server key set. You can supply your Gemini API key in Settings (stored locally in your browser).'
+          ? `Server-side Gemini API key configured (${process.env.GEMINI_API_KEY ? 'GEMINI_API_KEY' : 'GOOGLE_API_KEY'}).`
+          : 'No server key set. Configure GOOGLE_API_KEY or GEMINI_API_KEY on server, or supply a key in Settings.'
       },
       {
         id: 'ollama',
@@ -731,7 +731,7 @@ function createJasperCoreRouter(deps = {}) {
       try {
         const result = await agentEngine.processQuery({
           query: message,
-          model: 'gemini-1.5-flash',
+          model: 'gemini-2.5-flash',
           userId: userId || 'jwalant'
         });
         const text = (result?.response || result?.text || '').trim();

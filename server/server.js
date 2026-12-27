@@ -1043,12 +1043,15 @@ app.get('/api/system/health', (req, res) => {
   } catch {}
   const sandboxStatus = codeSandboxEngine?.getStatus ? codeSandboxEngine.getStatus() : { enabled: false, mode: 'disabled' };
 
+  const aiDiag = require('./knowledgeEngine').getDiagnostics();
+
   res.json({
     status: 'OPERATIONAL',
     app_name: 'J.A.S.P.E.R. OS',
     version: '3.0.0',
     active_model_provider: (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) ? 'gemini' : (process.env.OPENAI_API_KEY ? 'openai' : 'local-or-client-key'),
     active_model: (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) ? 'gemini-2.5-flash' : (process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : 'client-configured'),
+    ai_diagnostics: aiDiag,
     agents: {
       automation: 'ONLINE',
       intelligence: 'ONLINE',
@@ -1121,7 +1124,9 @@ app.post('/api/chat', async (req, res) => {
     try {
       agentResult = await agentEngine.processQuery({
         query: message,
-        model: 'gemini-1.5-flash',
+        model: 'gemini-2.5-flash',
+        userKey: req.body?.userKey || '',
+        timezone: req.body?.timezone || req.headers['x-timezone'] || 'Asia/Kolkata',
         userId: req.userId || 'owner'
       });
     } catch (e) {

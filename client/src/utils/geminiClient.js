@@ -2191,7 +2191,7 @@ class GeminiClient {
       return "Always an honor to assist you, Sir. Standing by for your next directive.";
     }
 
-    // 1. Try backend agentEngine + knowledgeEngine via /api/agent/chat
+    // 1. Try backend agentEngine + knowledgeEngine via /api/agent/chat (falls back to public /api/chat on 401 for any device)
     try {
       const res = await fetch(`${getApiBase()}/api/agent/chat`, {
         method: 'POST',
@@ -2208,6 +2208,24 @@ class GeminiClient {
         if (resp && !resp.includes('standing by for your next instruction') && !resp.includes('registered and standing by')) {
           onLog(`[KNOWLEDGE CORE] Query resolved via J.A.S.P.E.R. intelligence gateway.`, 'success');
           return resp;
+        }
+      } else if (res.status === 401) {
+        const pubRes = await fetch(`${getApiBase()}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: text,
+            userKey: this.apiKey || '',
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+          })
+        });
+        if (pubRes.ok) {
+          const pubData = await pubRes.json();
+          const resp = (pubData.final_response || pubData.response || '').trim();
+          if (resp && !resp.includes('Action paused for safety:')) {
+            onLog(`[KNOWLEDGE CORE] Query resolved via public cloud gateway.`, 'success');
+            return resp;
+          }
         }
       }
     } catch (serverErr) {

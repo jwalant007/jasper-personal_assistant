@@ -15,6 +15,31 @@ class KnowledgeEngine {
     this.openaiApiKey = process.env.OPENAI_API_KEY || '';
     this.openaiBaseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
     this.openaiModel = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    this.lastGeminiError = null;
+    this.lastOpenAiError = null;
+  }
+
+  sanitizeErrorMessage(msg, secretKey = '') {
+    let s = String(msg || 'Unknown error');
+    if (secretKey && secretKey.length > 4) {
+      s = s.split(secretKey).join('***');
+    }
+    return s.replace(/AIza[0-9A-Za-z_-]+/g, '***').replace(/sk-[0-9A-Za-z_-]+/g, '***').slice(0, 180);
+  }
+
+  getDiagnostics() {
+    const geminiSource = process.env.GEMINI_API_KEY
+      ? 'GEMINI_API_KEY'
+      : (process.env.GOOGLE_API_KEY ? 'GOOGLE_API_KEY' : (this.geminiApiKey ? 'runtime' : 'none'));
+    const openaiSource = process.env.OPENAI_API_KEY ? 'OPENAI_API_KEY' : (this.openaiApiKey ? 'runtime' : 'none');
+    return {
+      geminiConfigured: geminiSource !== 'none',
+      geminiSource,
+      openaiConfigured: openaiSource !== 'none',
+      openaiSource,
+      lastGeminiError: this.lastGeminiError,
+      lastOpenAiError: this.lastOpenAiError
+    };
   }
 
   setApiKey(key) {
@@ -50,10 +75,12 @@ class KnowledgeEngine {
       try {
         const geminiResult = await this.queryGeminiCloud(raw, activeKey, options);
         if (geminiResult && geminiResult.trim()) {
+          this.lastGeminiError = null;
           return geminiResult.trim();
         }
       } catch (err) {
-        console.warn('[KnowledgeEngine] Gemini cloud call failed, failing over:', err.message);
+        this.lastGeminiError = this.sanitizeErrorMessage(err.message, activeKey);
+        console.warn('[KnowledgeEngine] Gemini cloud call failed, failing over:', this.lastGeminiError);
       }
     }
 
@@ -63,10 +90,12 @@ class KnowledgeEngine {
       try {
         const oaiResult = await this.queryOpenAICompatibleCloud(raw, activeOpenAiKey.trim(), options);
         if (oaiResult && oaiResult.trim()) {
+          this.lastOpenAiError = null;
           return oaiResult.trim();
         }
       } catch (err) {
-        console.warn('[KnowledgeEngine] OpenAI-compatible fallback failed, failing over:', err.message);
+        this.lastOpenAiError = this.sanitizeErrorMessage(err.message, activeOpenAiKey);
+        console.warn('[KnowledgeEngine] OpenAI-compatible fallback failed, failing over:', this.lastOpenAiError);
       }
     }
 

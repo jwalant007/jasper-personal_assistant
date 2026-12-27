@@ -207,18 +207,35 @@ export default function JasperOs3Shell({
         })
       });
 
-      // Handle auth requirement transparently by falling back to existing client-side command handler
+      // Handle auth requirement transparently by calling public /api/chat so ANY device gets real answers
       if (res.status === 401) {
-        if (onFallbackCommand) {
+        let answered = '';
+        try {
+          const pubRes = await fetch(`${getApiBase()}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: clean,
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            })
+          });
+          if (pubRes.ok) {
+            const pubData = await pubRes.json();
+            answered = (pubData.final_response || pubData.response || '').trim();
+          }
+        } catch (_) {}
+
+        if (!answered && onFallbackCommand) {
           await onFallbackCommand(clean, attachments);
         }
+
         setOs3Feed(prev => [{
-          id: `local_${Date.now()}`,
+          id: `pub_${Date.now()}`,
           query: clean,
           primaryAgent: manualAgent || 'intelligence',
           involvedAgents: [manualAgent || 'intelligence'],
           isMultiAgent: false,
-          response: 'Processed via local client intelligence gateway (enter your backend auth token in Settings to enable cloud OS 3.0 multi-agent persistence & permission logging).',
+          response: answered || 'Processed via local client intelligence gateway (enter your backend auth token in Settings to enable cloud OS 3.0 multi-agent persistence & permission logging).',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }, ...prev]);
         return;

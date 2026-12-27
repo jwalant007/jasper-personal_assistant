@@ -160,7 +160,7 @@ async function advanceMission(missionId, { agentEngine } = {}) {
   let outputText = '';
   if (nextStep.agent === 'intelligence' && agentEngine?.processQuery) {
     try {
-      const r = await agentEngine.processQuery({ query: `${nextStep.title}: ${mission.objective}`, model: 'gemini-1.5-flash', userId: 'jwalant' });
+      const r = await agentEngine.processQuery({ query: `${nextStep.title}: ${mission.objective}`, model: 'gemini-2.5-flash', userId: 'jwalant' });
       outputText = (r?.response || r?.text || '').trim();
     } catch (err) {
       outputText = `Intelligence step noted error: ${err.message}`;
