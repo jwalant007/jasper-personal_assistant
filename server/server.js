@@ -36,6 +36,7 @@ const codeSandboxEngine = require('./codeSandboxEngine');
 const blenderController = require('./blenderController');
 const notificationManager = require('./notificationManager');
 const weatherSentinel = require('./weatherSentinel');
+const dailyPasswordService = require('./dailyPasswordService');
 const ollamaBridge = require('./ollamaBridge');
 const telephonyEngine = require('./telephonyEngine');
 const meetingEngine = require('./meetingEngine');
@@ -1368,12 +1369,32 @@ app.post('/api/auth/login', (req, res) => {
       user = dbManager.ensureUser(cleanId, cleanId);
     }
 
-    // Strict PIN enforcement: if account has a PIN set, it must be provided and must match
-    if (user.pin && user.pin.trim()) {
-      const providedPin = pin !== undefined && pin !== null ? String(pin).trim() : '';
+    // Daily Rotating Password Enforcement (when active for owner account)
+    const providedPin = pin !== undefined && pin !== null ? String(pin).trim() : '';
+    const recoverySecret = (process.env.JASPER_RECOVERY_SECRET || '').trim();
+    const emergencyMatches =
+      (recoverySecret && providedPin === recoverySecret) ||
+      (JASPER_AUTH_SECRET && providedPin === JASPER_AUTH_SECRET);
+
+    if (dailyPasswordService.isTargetUser(cleanId) && dailyPasswordService.hasActiveDailyPassword()) {
+      const dpCheck = dailyPasswordService.verifyLoginPassword(providedPin);
+      if (dpCheck.expired) {
+        return res.status(401).json({
+          success: false,
+          expired: true,
+          error: 'This daily password has expired. Please use the latest password delivered via ntfy.'
+        });
+      }
+      if (!dpCheck.valid && !emergencyMatches) {
+        return res.status(401).json({
+          success: false,
+          error: 'Invalid daily security password. Check your latest ntfy notification.'
+        });
+      }
+    } else if (user.pin && user.pin.trim()) {
+      // Standard static PIN enforcement for non-rotated accounts or before daily rotation is activated
       const pinMatches = providedPin === user.pin;
-      const secretMatches = JASPER_AUTH_SECRET && providedPin === JASPER_AUTH_SECRET;
-      if (!providedPin || (!pinMatches && !secretMatches)) {
+      if (!providedPin || (!pinMatches && !emergencyMatches)) {
         return res.status(401).json({ success: false, error: 'Invalid Passcode / PIN for this User ID' });
       }
     }
@@ -1457,12 +1478,28 @@ app.post('/api/auth/switch', (req, res) => {
   const user = dbManager.getUser(cleanId);
   if (!user) return res.status(404).json({ success: false, error: 'User profile not found' });
 
-  // Strict PIN check: if target profile has a PIN, require match
-  if (user.pin && user.pin.trim()) {
-    const providedPin = pin !== undefined && pin !== null ? String(pin).trim() : '';
+  // Strict credential check: enforce daily rotating password when active for owner, else static PIN
+  const providedPin = pin !== undefined && pin !== null ? String(pin).trim() : '';
+  const recoverySecret = (process.env.JASPER_RECOVERY_SECRET || '').trim();
+  const emergencyMatches =
+    (recoverySecret && providedPin === recoverySecret) ||
+    (JASPER_AUTH_SECRET && providedPin === JASPER_AUTH_SECRET);
+
+  if (dailyPasswordService.isTargetUser(cleanId) && dailyPasswordService.hasActiveDailyPassword()) {
+    const dpCheck = dailyPasswordService.verifyLoginPassword(providedPin);
+    if (dpCheck.expired) {
+      return res.status(401).json({
+        success: false,
+        expired: true,
+        error: 'This daily password has expired. Please use the latest password delivered via ntfy.'
+      });
+    }
+    if (!dpCheck.valid && !emergencyMatches) {
+      return res.status(401).json({ success: false, error: 'Incorrect daily security password for profile switch' });
+    }
+  } else if (user.pin && user.pin.trim()) {
     const pinMatches = providedPin === user.pin;
-    const secretMatches = JASPER_AUTH_SECRET && providedPin === JASPER_AUTH_SECRET;
-    if (!providedPin || (!pinMatches && !secretMatches)) {
+    if (!providedPin || (!pinMatches && !emergencyMatches)) {
       return res.status(401).json({ success: false, error: 'Incorrect PIN for profile switch' });
     }
   }
@@ -1487,6 +1524,65 @@ app.put('/api/auth/profile', (req, res) => {
   const updated = dbManager.updateUser(req.userId, req.body);
   if (!updated) return res.status(404).json({ success: false, error: 'User not found' });
   res.json({ success: true, user: updated });
+});
+
+// Daily Rotating Password via ntfy (strictly owner-only & behind authGuard; never exposes plaintext secrets)
+function requireDailyPasswordOwner(req, res, next) {
+  const userId = req.userId || dbManager.getActiveUserId() || 'jwalant';
+  const user = dbManager.getUser(userId);
+  const role = String(user?.role || '').toLowerCase();
+  const isOwner = dailyPasswordService.isTargetUser(userId) || role === 'owner' || role === 'admin';
+  if (!isOwner) {
+    return res.status(403).json({
+      success: false,
+      error: 'Forbidden: Only the authorized JASPER owner can manage daily rotating passwords.'
+    });
+  }
+  next();
+}
+
+app.get('/api/security/daily-password/status', requireDailyPasswordOwner, (req, res) => {
+  res.json({ success: true, status: dailyPasswordService.getStatus() });
+});
+
+app.post('/api/security/daily-password/rotate', requireDailyPasswordOwner, async (req, res) => {
+  if (!checkRateLimit(req.ip, 5, 60000)) {
+    return res.status(429).json({ success: false, error: 'Rate limit exceeded. Please wait before regenerating again.' });
+  }
+  try {
+    const result = await dailyPasswordService.rotatePassword({ reason: 'manual', force: true });
+    if (!result.success) {
+      return res.status(result.skipped ? 409 : 502).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/security/daily-password/retry', requireDailyPasswordOwner, async (req, res) => {
+  if (!checkRateLimit(req.ip, 5, 60000)) {
+    return res.status(429).json({ success: false, error: 'Rate limit exceeded. Please wait before retrying.' });
+  }
+  try {
+    const result = await dailyPasswordService.rotatePassword({ reason: 'retry', force: true });
+    if (!result.success) {
+      return res.status(result.skipped ? 409 : 502).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/security/daily-password/config', requireDailyPasswordOwner, (req, res) => {
+  try {
+    const { enabled, resetTime, timezone, passwordLength } = req.body || {};
+    const status = dailyPasswordService.updateConfig({ enabled, resetTime, timezone, passwordLength });
+    res.json({ success: true, status });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
 });
 
 // Delete user account endpoint
@@ -5797,8 +5893,11 @@ function startServer(port = PORT) {
       console.log(`[JASPER Core] Server listening on http://localhost:${port}`);
       console.log(`[JASPER Core] LAN access: http://${lanIP}:${port}`);
       
-      // Start autonomous Weather Sentinel daemon
+            // Start autonomous Weather Sentinel daemon
       weatherSentinel.startWeatherSentinel({ channelTopic: 'jasper-jwalant-alerts' });
+
+      // Start autonomous Daily Rotating Password scheduler (ntfy)
+      dailyPasswordService.startScheduler();
 
       // Start autonomous background phone & social sync daemons
       startBackgroundDaemons();
@@ -5840,6 +5939,7 @@ if (require.main === module) {
 // Graceful exit handler to kill the background PowerShell voice listener
 const shutdown = () => {
   console.log('\n[JASPER Core] Stopping system services...');
+  dailyPasswordService.stopScheduler();
   if (backgroundListenerProcess) {
     console.log('[JASPER Core] Terminating background speech recognition script...');
     // Setting reference to null prevents the close handler from auto-rebooting
