@@ -40,17 +40,35 @@ export default function Os3HomeView({
   const [command, setCommand] = useState('');
   const [manualAgent, setManualAgent] = useState('auto'); // 'auto' | 'automation' | 'intelligence' | 'sentinel'
   const fileInputRef = useRef(null);
+  const feedContainerRef = useRef(null);
   const feedEndRef = useRef(null);
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(false);
+
+  const orderedChatFeed = React.useMemo(() => {
+    return Array.isArray(chatFeed) ? [...chatFeed].reverse() : [];
+  }, [chatFeed]);
+
+  const handleFeedScroll = () => {
+    const el = feedContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceFromBottom < 96;
+  };
 
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [chatFeed?.length]);
+    if (forceScrollRef.current || isNearBottomRef.current) {
+      feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      forceScrollRef.current = false;
+    }
+  }, [orderedChatFeed.length, isOrchestrating]);
 
   const handleSubmit = (e) => {
     e?.preventDefault();
     if (!command.trim() && (!pendingAttachments || pendingAttachments.length === 0)) return;
     const text = command.trim();
     setCommand('');
+    forceScrollRef.current = true;
     onOrchestrate(text, manualAgent === 'auto' ? null : manualAgent, pendingAttachments);
   };
 
@@ -105,54 +123,131 @@ export default function Os3HomeView({
         </div>
       )}
 
-      {/* Hero: Central JASPER CORE Interaction Area */}
-      <section className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#0E131D]/95 via-[#0B0F18]/95 to-[#090C14]/95 p-5 lg:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.45)] relative overflow-hidden">
+      {/* Hero: Central JASPER CORE Conversation Workspace (Header → Messages → Bottom Input) */}
+      <section className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#0E131D]/95 via-[#0B0F18]/95 to-[#090C14]/95 p-4 sm:p-5 lg:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.45)] relative overflow-hidden flex flex-col min-h-[min(70dvh,640px)] max-h-[calc(100dvh-7.5rem)] sm:min-h-[min(68vh,680px)] sm:max-h-[calc(100vh-8rem)]">
         <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-cyan-500/[0.06] blur-3xl pointer-events-none" />
         <div className="absolute -bottom-28 -left-20 w-72 h-72 rounded-full bg-violet-500/[0.06] blur-3xl pointer-events-none" />
 
-        <div className="relative flex flex-col lg:flex-row lg:items-center gap-5">
-          {/* ArcReactor Orb */}
-          <div className="flex items-center gap-4 shrink-0">
+        {/* 1. Header Row (ArcReactor + Status + Live Audio Chat) */}
+        <div className="relative shrink-0 flex items-center justify-between gap-3 sm:gap-4 pb-3 border-b border-white/[0.07]">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <button
               onClick={onMicClick}
               title="Click to activate voice directive"
-              className="w-20 h-20 lg:w-24 lg:h-24 rounded-full relative flex items-center justify-center cursor-pointer shrink-0 hover:scale-105 transition-transform"
+              className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 rounded-full relative flex items-center justify-center cursor-pointer shrink-0 hover:scale-105 transition-transform"
             >
               <ArcReactor state={jasperState} onClick={onMicClick} />
             </button>
-            <div className="lg:hidden min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">JASPER CORE · OS 4.0</div>
-              <h1 className="os4-title-lg font-semibold text-white truncate">Welcome, {currentUser?.name || 'Operator'}</h1>
-              <p className="text-xs text-slate-400 capitalize">State: {jasperState || 'idle'}</p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">JASPER CORE · OS 4.0</span>
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  {osStatus?.status || 'READY'}
+                </span>
+              </div>
+              <h1 className="os4-title-lg lg:text-xl font-semibold text-white truncate mt-0.5">
+                Welcome, {currentUser?.name || 'Operator'}. All three agents stand ready.
+              </h1>
+              <p className="text-[11px] text-slate-400 capitalize sm:hidden">State: {jasperState || 'idle'}</p>
             </div>
           </div>
 
-          {/* Command Console */}
-          <div className="flex-1 min-w-0 space-y-3">
-            <div className="hidden lg:flex items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-cyan-400">JASPER CORE · OS 4.0</span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    {osStatus?.status || 'READY'}
-                  </span>
-                </div>
-                <h1 className="os4-title-xl font-semibold text-white mt-0.5">
-                  Good evening, {currentUser?.name || 'Operator'}. All three agents stand ready.
-                </h1>
-              </div>
-              <button
-                onClick={onOpenVoiceRoom}
-                className="px-3 py-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Radio size={13} /> Live Audio Chat
-              </button>
-            </div>
+          <button
+            onClick={onOpenVoiceRoom}
+            className="hidden sm:flex px-3 py-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-xs font-medium items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Radio size={13} /> Live Audio Chat
+          </button>
+        </div>
 
+        {/* 2. Conversation History & AI Responses (Independently Scrollable Upper Region) */}
+        <div
+          ref={feedContainerRef}
+          onScroll={handleFeedScroll}
+          className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-4 pr-1 space-y-3"
+          aria-label="Conversation history"
+        >
+          {orderedChatFeed.length === 0 && !isOrchestrating ? (
+            <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center px-3 space-y-3">
+              <div className="w-10 h-10 rounded-full bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-300">
+                <Sparkles size={18} />
+              </div>
+              <div className="space-y-1 max-w-md">
+                <p className="text-sm font-medium text-slate-200">Conversation ready</p>
+                <p className="text-xs text-slate-400">
+                  Ask a question, delegate a task, or choose a quick directive below. Responses will appear here above the input bar.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-1.5 pt-1 max-w-2xl">
+                {samplePrompts.map((p, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      forceScrollRef.current = true;
+                      onOrchestrate(p, null, []);
+                    }}
+                    className="text-[11px] px-2.5 py-1.5 rounded-full bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-slate-400 hover:text-slate-200 cursor-pointer transition-colors"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              {orderedChatFeed.map((item) => (
+                <div key={item.id} className="rounded-xl bg-black/40 border border-white/[0.07] p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-200 font-medium break-words">You: {item.query}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(item.involvedAgents || [item.primaryAgent || 'intelligence']).map(ag => {
+                        const meta = AGENT_META[ag];
+                        return meta ? (
+                          <span key={ag} className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${meta.badgeClass}`}>
+                            {meta.name}
+                          </span>
+                        ) : null;
+                      })}
+                      {item.isMultiAgent && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                          MULTI-AGENT
+                        </span>
+                      )}
+                      {item.timestamp && (
+                        <span className="text-[10px] font-mono text-slate-500">{item.timestamp}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-words">{item.response}</div>
+                  {item.handoff?.tab && (
+                    <button
+                      onClick={() => item.handoff.subview ? onLaunchTool(item.handoff.tab, item.handoff.subview) : onNavigate(item.handoff.tab)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[11px] font-medium cursor-pointer"
+                    >
+                      {item.handoff.label || 'Open Target Workspace'} <ArrowRight size={12} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {isOrchestrating && (
+                <div className="rounded-xl bg-black/30 border border-cyan-500/25 px-3.5 py-2.5 text-xs text-cyan-300 flex items-center gap-2 font-mono">
+                  <Sparkles size={13} className="animate-spin shrink-0" />
+                  <span>Routing directive across JASPER agents...</span>
+                </div>
+              )}
+            </>
+          )}
+          <div ref={feedEndRef} />
+        </div>
+
+        {/* 3. Bottom-Anchored User Input Container (Visually Distinct from Conversation Area) */}
+        <div className="relative shrink-0 mt-auto pt-3 border-t border-white/[0.08]">
+          <div className="rounded-2xl border border-white/[0.1] bg-[#06090F]/90 p-2.5 sm:p-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] space-y-2.5">
             {/* Agent Routing Mode Selector */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mr-1">Route:</span>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mr-1 shrink-0">Route:</span>
               {[
                 { id: 'auto', label: 'Auto (CORE)' },
                 { id: 'automation', label: 'Automation' },
@@ -163,7 +258,7 @@ export default function Os3HomeView({
                   key={opt.id}
                   type="button"
                   onClick={() => setManualAgent(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-all ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                     manualAgent === opt.id
                       ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40'
                       : 'bg-white/[0.03] text-slate-400 border-white/[0.07] hover:text-white'
@@ -176,7 +271,7 @@ export default function Os3HomeView({
 
             {/* Universal Command Bar */}
             <form onSubmit={handleSubmit} className="relative">
-              <div className="flex items-center gap-1 sm:gap-2 rounded-2xl border border-white/[0.12] bg-black/50 px-2 sm:px-3 py-1.5 sm:py-2 focus-within:border-cyan-400/50 transition-colors">
+              <div className="flex items-center gap-1 sm:gap-2 rounded-2xl border border-white/[0.12] bg-black/60 px-2 sm:px-3 py-1.5 sm:py-2 focus-within:border-cyan-400/50 transition-colors">
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -233,58 +328,26 @@ export default function Os3HomeView({
               )}
             </form>
 
-            {/* Quick Prompt Chips */}
-            <div className="flex flex-wrap gap-1.5">
-              {samplePrompts.map((p, i) => (
-                <button
-                  key={i}
-                  onClick={() => onOrchestrate(p, null, [])}
-                  className="text-[11px] px-2.5 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-slate-400 hover:text-slate-200 cursor-pointer transition-colors"
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
+            {/* Quick Prompt Chips (shown when history exists so shortcuts stay handy) */}
+            {orderedChatFeed.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {samplePrompts.map((p, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      forceScrollRef.current = true;
+                      onOrchestrate(p, null, []);
+                    }}
+                    className="text-[10px] sm:text-[11px] px-2.5 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-slate-400 hover:text-slate-200 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Live Orchestration Response Feed (last 3 turns) */}
-        {chatFeed && chatFeed.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-white/[0.07] space-y-3 max-h-72 overflow-y-auto pr-1">
-            {chatFeed.slice(0, 3).map((item) => (
-              <div key={item.id} className="rounded-xl bg-black/40 border border-white/[0.07] p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="text-slate-300 font-medium truncate">You: {item.query}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {(item.involvedAgents || [item.primaryAgent || 'intelligence']).map(ag => {
-                      const meta = AGENT_META[ag];
-                      return meta ? (
-                        <span key={ag} className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${meta.badgeClass}`}>
-                          {meta.name}
-                        </span>
-                      ) : null;
-                    })}
-                    {item.isMultiAgent && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                        MULTI-AGENT
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">{item.response}</div>
-                {item.handoff?.tab && (
-                  <button
-                    onClick={() => item.handoff.subview ? onLaunchTool(item.handoff.tab, item.handoff.subview) : onNavigate(item.handoff.tab)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[11px] font-medium cursor-pointer"
-                  >
-                    {item.handoff.label || 'Open Target Workspace'} <ArrowRight size={12} />
-                  </button>
-                )}
-              </div>
-            ))}
-            <div ref={feedEndRef} />
-          </div>
-        )}
       </section>
 
       {/* Three Specialised Agent Cards */}
