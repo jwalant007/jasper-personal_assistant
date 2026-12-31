@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 
-export default function ArcReactor({ state = 'idle', onClick }) {
+export default function ArcReactor({ state = 'idle', onClick, compact = false, showLabel = true }) {
   const canvasRef = useRef(null);
   const animationRef = useRef(null);
   const phaseRef = useRef(0);
@@ -34,6 +34,11 @@ export default function ArcReactor({ state = 'idle', onClick }) {
 
     handleResize();
     window.addEventListener('resize', handleResize);
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+      ro = new ResizeObserver(() => handleResize());
+      ro.observe(canvas.parentElement);
+    }
 
     let lastTime = performance.now();
 
@@ -49,7 +54,7 @@ export default function ArcReactor({ state = 'idle', onClick }) {
 
       const centerX = width / 2;
       const centerY = height / 2;
-      const baseRadius = Math.min(width, height) * 0.36;
+      const baseRadius = Math.min(width, height) * (compact ? 0.34 : 0.35);
 
       // Color themes based on system status (Premium Sci-Fi Minimalism: Electric Cyan & Subtle Violet)
       let primaryColor = 'rgba(103, 223, 255, ';   // Electric cyan #67DFFF
@@ -219,9 +224,10 @@ export default function ArcReactor({ state = 'idle', onClick }) {
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      if (ro) ro.disconnect();
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, [state]);
+  }, [state, compact]);
 
   const getStateMeta = () => {
     switch (state) {
@@ -242,30 +248,52 @@ export default function ArcReactor({ state = 'idle', onClick }) {
 
   const meta = getStateMeta();
 
-  return (
-    <div className="flex flex-col items-center justify-center w-full h-full p-2 relative select-none">
-      {/* Clickable canvas container with hardware acceleration */}
-      <div 
+  if (compact) {
+    return (
+      <div
         onClick={onClick}
         role="button"
         tabIndex={0}
         aria-label={`JASPER AI Core (${meta.label}). Click to interact.`}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
-        className="w-[160px] h-[160px] sm:w-[190px] sm:h-[190px] md:w-[210px] md:h-[210px] relative cursor-pointer active:scale-95 transition-transform outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 rounded-full"
+        className="relative w-full h-full aspect-square flex items-center justify-center cursor-pointer active:scale-95 transition-transform outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 rounded-full overflow-hidden select-none"
         style={{ transform: 'translate3d(0, 0, 0)', willChange: 'transform' }}
       >
-        <canvas 
-          ref={canvasRef} 
+        <canvas
+          ref={canvasRef}
           className="absolute inset-0 w-full h-full"
           style={{ willChange: 'contents', transform: 'translate3d(0, 0, 0)' }}
         />
       </div>
-      
-      {/* Minimal Status Label */}
-      <div className={`mt-2.5 text-xs font-medium tracking-wide ${meta.textClass} text-center flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900/60 border border-white/[0.06]`}>
-        <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-        <span>{meta.label}</span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center justify-center w-full h-full p-2 relative select-none">
+      {/* Clickable canvas container with hardware acceleration */}
+      <div
+        onClick={onClick}
+        role="button"
+        tabIndex={0}
+        aria-label={`JASPER AI Core (${meta.label}). Click to interact.`}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
+        className="w-[128px] h-[128px] sm:w-[152px] sm:h-[152px] md:w-[172px] md:h-[172px] max-w-full aspect-square relative cursor-pointer active:scale-95 transition-transform outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 rounded-full overflow-hidden"
+        style={{ transform: 'translate3d(0, 0, 0)', willChange: 'transform' }}
+      >
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0 w-full h-full"
+          style={{ willChange: 'contents', transform: 'translate3d(0, 0, 0)' }}
+        />
       </div>
+
+      {/* Minimal Status Label */}
+      {showLabel && (
+        <div className={`mt-2.5 text-xs font-medium tracking-wide ${meta.textClass} text-center flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900/60 border border-white/[0.06]`}>
+          <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+          <span>{meta.label}</span>
+        </div>
+      )}
     </div>
   );
 }

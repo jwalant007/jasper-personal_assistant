@@ -131,13 +131,12 @@ export default function Os3HomeView({
         {/* 1. Header Row (ArcReactor + Status + Live Audio Chat) */}
         <div className="relative shrink-0 flex items-center justify-between gap-3 sm:gap-4 pb-3 border-b border-white/[0.07]">
           <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-            <button
-              onClick={onMicClick}
+            <div
               title="Click to activate voice directive"
-              className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 rounded-full relative flex items-center justify-center cursor-pointer shrink-0 hover:scale-105 transition-transform"
+              className="w-11 h-11 sm:w-12 sm:h-12 lg:w-14 lg:h-14 aspect-square rounded-full relative flex items-center justify-center shrink-0 overflow-hidden hover:scale-105 transition-transform"
             >
-              <ArcReactor state={jasperState} onClick={onMicClick} />
-            </button>
+              <ArcReactor state={jasperState} onClick={onMicClick} compact showLabel={false} />
+            </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400">JASPER CORE · OS 4.0</span>
