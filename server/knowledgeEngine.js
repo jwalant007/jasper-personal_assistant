@@ -259,7 +259,7 @@ Answer with highest competence, depth, polish, and clarity. Format responses wit
             return `Calculation complete, Sir: **${cleaned} = ${val}**.`;
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     return null;
@@ -307,7 +307,7 @@ Answer with highest competence, depth, polish, and clarity. Format responses wit
     const cToF = lower.match(/^(\d+(?:\.\d+)?)\s*(?:c|celsius)\s*(?:to|in)\s*(?:f|fahrenheit)/i);
     if (cToF) {
       const val = parseFloat(cToF[1]);
-      const res = ((val * 9/5) + 32).toFixed(1);
+      const res = ((val * 9 / 5) + 32).toFixed(1);
       return `Thermal conversion: **${val}°C** = **${res}°F**, Sir.`;
     }
 
@@ -315,7 +315,7 @@ Answer with highest competence, depth, polish, and clarity. Format responses wit
     const fToC = lower.match(/^(\d+(?:\.\d+)?)\s*(?:f|fahrenheit)\s*(?:to|in)\s*(?:c|celsius)/i);
     if (fToC) {
       const val = parseFloat(fToC[1]);
-      const res = (((val - 32) * 5/9)).toFixed(1);
+      const res = (((val - 32) * 5 / 9)).toFixed(1);
       return `Thermal conversion: **${val}°F** = **${res}°C**, Sir.`;
     }
 
