@@ -8,11 +8,50 @@
 
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
+const crypto = require('crypto');
 
-// In-memory report store (persisted to disk if available)
-const REPORTS_DIR = path.join(__dirname, 'data', 'intelligence_reports');
-const MAX_REPORTS = 50;
+// Report store persisted to disk with atomic writes & per-user ownership isolation
+const REPORTS_DIR = path.resolve(__dirname, 'data', 'intelligence_reports');
+const MAX_REPORTS_PER_USER = 50;
+const REPORT_ID_RX = /^REP-\d{10,16}-[A-Z0-9]{4,8}$/;
+const VALID_INVESTIGATION_TYPES = new Set([
+  'geographic', 'general', 'geospatial', 'osint', 'environmental', 'infrastructure', 'security'
+]);
+
+function normalizeOwnerId(ownerId) {
+  const s = String(ownerId || '').trim().toLowerCase();
+  return s || null;
+}
+
+function isValidReportId(reportId) {
+  return typeof reportId === 'string' && REPORT_ID_RX.test(reportId);
+}
+
+function resolveReportPath(reportId) {
+  if (!isValidReportId(reportId)) return null;
+  const full = path.resolve(REPORTS_DIR, `${reportId}.json`);
+  if (!full.startsWith(REPORTS_DIR + path.sep)) return null;
+  return full;
+}
+
+function writeReportAtomic(reportPath, report) {
+  const tmp = `${reportPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(report, null, 2), 'utf8');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.renameSync(tmp, reportPath);
+      return;
+    } catch (err) {
+      if ((err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES') && attempt < 4) {
+        const waitUntil = Date.now() + 15 * (attempt + 1);
+        while (Date.now() < waitUntil) { /* brief sync backoff for Windows rename locks */ }
+        continue;
+      }
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+      throw err;
+    }
+  }
+}
 
 function ensureReportsDir() {
   try {
@@ -35,21 +74,29 @@ function generateReport(params) {
     findings = {},
     analystNotes = '',
     requestedBy = 'JASPER AI',
+    ownerId,
     classification = 'UNCLASSIFIED // OPEN SOURCE'
-  } = params;
+  } = params || {};
 
-  const reportId = `REP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const safeOwner = normalizeOwnerId(ownerId);
+  if (!safeOwner) {
+    throw new Error('Verified ownerId is required to generate an intelligence report.');
+  }
+
+  const safeType = VALID_INVESTIGATION_TYPES.has(investigationType) ? investigationType : 'geographic';
+  const reportId = `REP-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const timestamp = new Date().toISOString();
 
   const report = {
     reportId,
+    ownerId: safeOwner,
     metadata: {
-      title: title || `Geographic Intelligence Report — ${timestamp}`,
+      title: String(title || `Geographic Intelligence Report — ${timestamp}`).slice(0, 200),
       classification,
-      investigationType,
+      investigationType: safeType,
       createdAt: timestamp,
       collectionPeriod: 'Single session',
-      requestedBy,
+      requestedBy: String(requestedBy || safeOwner).slice(0, 120),
       generatedBy: 'J.A.S.P.E.R. Intelligence Module v1.0',
       disclaimer: [
         'This report contains exclusively open-source, publicly available information.',
@@ -108,26 +155,36 @@ function generateReport(params) {
     ]
   };
 
-  // Save to disk
-  try {
-    ensureReportsDir();
-    const reportPath = path.join(REPORTS_DIR, `${reportId}.json`);
-    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
+  // Save atomically to disk and prune only this owner's oldest reports
+  ensureReportsDir();
+  const reportPath = resolveReportPath(reportId);
+  if (!reportPath) {
+    throw new Error('Failed to resolve safe report path.');
+  }
+  writeReportAtomic(reportPath, report);
 
-    // Prune old reports if over MAX_REPORTS
-    const files = fs.readdirSync(REPORTS_DIR)
+  try {
+    const ownedFiles = fs.readdirSync(REPORTS_DIR)
       .filter(f => f.endsWith('.json'))
-      .map(f => ({ name: f, time: fs.statSync(path.join(REPORTS_DIR, f)).mtimeMs }))
+      .map(f => {
+        try {
+          const full = path.join(REPORTS_DIR, f);
+          const content = JSON.parse(fs.readFileSync(full, 'utf8'));
+          if (normalizeOwnerId(content.ownerId) !== safeOwner) return null;
+          return { full, time: Date.parse(content.metadata?.createdAt || '') || fs.statSync(full).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean)
       .sort((a, b) => a.time - b.time);
-    
-    if (files.length > MAX_REPORTS) {
-      files.slice(0, files.length - MAX_REPORTS).forEach(f => {
-        try { fs.unlinkSync(path.join(REPORTS_DIR, f.name)); } catch (_) {}
+
+    if (ownedFiles.length > MAX_REPORTS_PER_USER) {
+      ownedFiles.slice(0, ownedFiles.length - MAX_REPORTS_PER_USER).forEach(f => {
+        try { fs.unlinkSync(f.full); } catch (_) {}
       });
     }
-  } catch (e) {
-    // Disk save failed — in-memory only (non-critical)
-  }
+  } catch (_) {}
 
   return report;
 }
@@ -158,9 +215,13 @@ function calculateOverallConfidence(findings) {
 }
 
 /**
- * List saved reports
+ * List saved reports strictly scoped to the verified caller (fail-closed)
  */
-function listReports() {
+function listReports({ ownerId } = {}) {
+  const safeOwner = normalizeOwnerId(ownerId);
+  if (!safeOwner) {
+    return { success: false, statusCode: 401, error_code: 'UNAUTHENTICATED', reports: [], total: 0, error: 'Verified ownerId is required.' };
+  }
   try {
     ensureReportsDir();
     const files = fs.readdirSync(REPORTS_DIR)
@@ -168,6 +229,8 @@ function listReports() {
       .map(f => {
         try {
           const content = JSON.parse(fs.readFileSync(path.join(REPORTS_DIR, f), 'utf8'));
+          // Fail-closed: only return reports explicitly owned by the verified caller
+          if (normalizeOwnerId(content.ownerId) !== safeOwner) return null;
           return {
             reportId: content.reportId,
             title: content.metadata?.title,
@@ -183,40 +246,61 @@ function listReports() {
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return { success: true, reports: files, total: files.length };
   } catch (e) {
-    return { success: false, reports: [], error: e.message };
+    return { success: false, statusCode: 500, reports: [], total: 0, error: e.message };
   }
 }
 
 /**
- * Get a specific report by ID
+ * Get a specific report by ID with strict ID validation & ownership check
  */
-function getReport(reportId) {
+function getReport(reportId, { ownerId } = {}) {
+  const safeOwner = normalizeOwnerId(ownerId);
+  if (!safeOwner) {
+    return { success: false, statusCode: 401, error_code: 'UNAUTHENTICATED', error: 'Verified ownerId is required.' };
+  }
+  if (!isValidReportId(reportId)) {
+    return { success: false, statusCode: 400, error_code: 'INVALID_REPORT_ID', error: 'Invalid report ID format.' };
+  }
   try {
     ensureReportsDir();
-    const safeId = String(reportId).replace(/[^A-Za-z0-9\-]/g, '');
-    const reportPath = path.join(REPORTS_DIR, `${safeId}.json`);
-    if (!reportPath.startsWith(REPORTS_DIR)) return { error: 'Invalid report ID' };
-    if (!fs.existsSync(reportPath)) return { error: 'Report not found' };
+    const reportPath = resolveReportPath(reportId);
+    if (!reportPath) return { success: false, statusCode: 400, error_code: 'INVALID_REPORT_ID', error: 'Invalid report ID.' };
+    if (!fs.existsSync(reportPath)) return { success: false, statusCode: 404, error_code: 'NOT_FOUND', error: 'Report not found.' };
     const content = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+    // Strict per-user isolation: even elevated roles cannot read another user's private report
+    if (normalizeOwnerId(content.ownerId) !== safeOwner) {
+      return { success: false, statusCode: 403, error_code: 'FORBIDDEN_REPORT_ACCESS', error: 'Cannot access another user\'s intelligence report.' };
+    }
     return { success: true, report: content };
   } catch (e) {
-    return { error: `Could not retrieve report: ${e.message}` };
+    return { success: false, statusCode: 500, error: `Could not retrieve report: ${e.message}` };
   }
 }
 
 /**
- * Delete a report
+ * Delete a report with strict ID validation & ownership check
  */
-function deleteReport(reportId) {
+function deleteReport(reportId, { ownerId } = {}) {
+  const safeOwner = normalizeOwnerId(ownerId);
+  if (!safeOwner) {
+    return { success: false, statusCode: 401, error_code: 'UNAUTHENTICATED', error: 'Verified ownerId is required.' };
+  }
+  if (!isValidReportId(reportId)) {
+    return { success: false, statusCode: 400, error_code: 'INVALID_REPORT_ID', error: 'Invalid report ID format.' };
+  }
   try {
     ensureReportsDir();
-    const safeId = String(reportId).replace(/[^A-Za-z0-9\-]/g, '');
-    const reportPath = path.join(REPORTS_DIR, `${safeId}.json`);
-    if (!reportPath.startsWith(REPORTS_DIR)) return { error: 'Invalid report ID' };
-    if (fs.existsSync(reportPath)) fs.unlinkSync(reportPath);
-    return { success: true };
+    const reportPath = resolveReportPath(reportId);
+    if (!reportPath) return { success: false, statusCode: 400, error_code: 'INVALID_REPORT_ID', error: 'Invalid report ID.' };
+    if (!fs.existsSync(reportPath)) return { success: false, statusCode: 404, error_code: 'NOT_FOUND', error: 'Report not found.' };
+    const content = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+    if (normalizeOwnerId(content.ownerId) !== safeOwner) {
+      return { success: false, statusCode: 403, error_code: 'FORBIDDEN_REPORT_ACCESS', error: 'Cannot delete another user\'s intelligence report.' };
+    }
+    fs.unlinkSync(reportPath);
+    return { success: true, deletedId: reportId };
   } catch (e) {
-    return { error: e.message };
+    return { success: false, statusCode: 500, error: e.message };
   }
 }
 
@@ -258,6 +342,9 @@ function formatReportSummary(report) {
 }
 
 module.exports = {
+  REPORTS_DIR,
+  VALID_INVESTIGATION_TYPES,
+  isValidReportId,
   generateReport,
   listReports,
   getReport,

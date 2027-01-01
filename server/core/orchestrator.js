@@ -38,6 +38,7 @@ const { createLocalRuntime } = require('./localRuntime');
 const { createCloudRuntime } = require('./cloudRuntime');
 const { createTaskQueue } = require('./taskQueue');
 const { createHealthMonitor } = require('./healthMonitor');
+const { classifyIntent } = require('../intelligence/intentClassifier');
 const agentRegistry = require('./agentRegistry');
 const permissions = require('./permissionManager');
 const executionRouter = require('./executionRouter');
@@ -728,6 +729,7 @@ function createCoreOrchestrator(deps = {}) {
 
     const requestId = makeUuid();
     const taskId = makeUuid();
+    const intentClassification = classifyIntent(clean);
     const plan = classifyAndPlan(clean, manualAgent);
     const primary = plan[0];
     const riskRank = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
@@ -764,6 +766,7 @@ function createCoreOrchestrator(deps = {}) {
     task = taskManager.updateTask(taskId, {
       status: TASK_STATUSES.ANALYSING,
       progress: 20,
+      intentClassification,
       involvedAgents,
       isMultiAgent: involvedAgents.length > 1,
       subtasks: plan.map(p => ({

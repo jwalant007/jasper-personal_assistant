@@ -63,6 +63,7 @@ server/data/blender/
 
 # Sensitive runtime state, task queues, approvals & audit logs
 server/data/core_*.json
+server/data/intel_*.json
 server/data/*.jsonl
 server/data/*.jsonl.*
 server/data/daily_password_state.json

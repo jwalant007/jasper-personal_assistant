@@ -15,19 +15,39 @@ function ensureDir(dirPath) {
   }
 }
 
+function resolveDataFile(filename) {
+  if (!filename || typeof filename !== 'string' || filename.includes('\0')) {
+    throw new Error('Invalid storage filename.');
+  }
+  const full = path.resolve(DATA_DIR, filename);
+  if (full !== DATA_DIR && !full.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Storage filename escapes data directory.');
+  }
+  return full;
+}
+
 function readJson(filename, fallback) {
+  // Always throw on invalid/escaping paths instead of silently swallowing traversal attempts
+  const full = resolveDataFile(filename);
   try {
-    const full = path.join(DATA_DIR, filename);
     if (!fs.existsSync(full)) return fallback;
     return JSON.parse(fs.readFileSync(full, 'utf8'));
-  } catch {
+  } catch (err) {
+    // Preserve corrupted JSON as a backup instead of silently wiping it on next write
+    if (fs.existsSync(full) && err instanceof SyntaxError) {
+      try {
+        const corruptBackup = `${full}.corrupt.${Date.now()}.bak`;
+        fs.copyFileSync(full, corruptBackup);
+        console.warn(`[Storage] Corrupted JSON detected in ${path.basename(full)}; backed up to ${path.basename(corruptBackup)}`);
+      } catch {}
+    }
     return fallback;
   }
 }
 
 function writeJsonAtomic(filename, data) {
   ensureDir(DATA_DIR);
-  const full = path.join(DATA_DIR, filename);
+  const full = resolveDataFile(filename);
   const tmp = `${full}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
   for (let attempt = 0; attempt < 5; attempt++) {

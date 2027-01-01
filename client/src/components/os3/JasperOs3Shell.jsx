@@ -22,6 +22,7 @@ import {
 import Os3SettingsView from './Os3SettingsView';
 import PermissionGateModal from './PermissionGateModal';
 import CoreControlPanel from './CoreControlPanel';
+import IntelligenceHubPanel from './IntelligenceHubPanel';
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -124,6 +125,7 @@ export default function JasperOs3Shell({
   const [isConfirming, setIsConfirming] = useState(false);
   const [os3Feed, setOs3Feed] = useState([]);
   const [corePanelOpen, setCorePanelOpen] = useState(false);
+  const [intelPanelOpen, setIntelPanelOpen] = useState(false);
   const [coreHealth, setCoreHealth] = useState(null);
 
   useEffect(() => {
@@ -656,6 +658,15 @@ export default function JasperOs3Shell({
             </button>
 
             <button
+              onClick={() => setIntelPanelOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-violet-500/15 border border-white/[0.08] hover:border-violet-500/35 text-slate-200 hover:text-violet-200 text-xs font-medium cursor-pointer"
+              title="Open JASPER Intelligence Studio (Models, Memory, Voice, Multimodal & Research)"
+            >
+              <Brain size={13} className="text-violet-400" />
+              <span className="font-mono text-[10px]">INTEL</span>
+            </button>
+
+            <button
               onClick={() => setCorePanelOpen(true)}
               className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-cyan-500/15 border border-white/[0.08] hover:border-cyan-500/35 text-slate-200 hover:text-cyan-200 text-xs font-medium cursor-pointer"
               title="Open Unified JASPER CORE Monitor & Approvals"
@@ -937,6 +948,13 @@ export default function JasperOs3Shell({
       <CoreControlPanel
         open={corePanelOpen}
         onClose={() => setCorePanelOpen(false)}
+      />
+
+      {/* Sprint 02 Unified JASPER Intelligence Studio */}
+      <IntelligenceHubPanel
+        open={intelPanelOpen}
+        onClose={() => setIntelPanelOpen(false)}
+        onSubmitPrompt={(text) => handleOrchestrate(text, 'intelligence', [])}
       />
     </div>
   );

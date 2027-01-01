@@ -70,32 +70,34 @@ class KnowledgeEngine {
     const userName = options.userName || 'Sir';
 
     // ── Tier 0a: Direct Gemini Cloud execution if valid key is registered ──
-    const activeKey = options.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || this.geminiApiKey;
-    if (activeKey && typeof activeKey === 'string' && activeKey.trim().length >= 20 && !/\s/.test(activeKey.trim())) {
-      try {
-        const geminiResult = await this.queryGeminiCloud(raw, activeKey, options);
-        if (geminiResult && geminiResult.trim()) {
-          this.lastGeminiError = null;
-          return geminiResult.trim();
+    if (!options.skipCloudLlm) {
+      const activeKey = options.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || this.geminiApiKey;
+      if (activeKey && typeof activeKey === 'string' && activeKey.trim().length >= 20 && !/\s/.test(activeKey.trim())) {
+        try {
+          const geminiResult = await this.queryGeminiCloud(raw, activeKey, options);
+          if (geminiResult && geminiResult.trim()) {
+            this.lastGeminiError = null;
+            return geminiResult.trim();
+          }
+        } catch (err) {
+          this.lastGeminiError = this.sanitizeErrorMessage(err.message, activeKey);
+          console.warn('[KnowledgeEngine] Gemini cloud call failed, failing over:', this.lastGeminiError);
         }
-      } catch (err) {
-        this.lastGeminiError = this.sanitizeErrorMessage(err.message, activeKey);
-        console.warn('[KnowledgeEngine] Gemini cloud call failed, failing over:', this.lastGeminiError);
       }
-    }
 
-    // ── Tier 0b: Optional OpenAI-Compatible API fallback ──
-    const activeOpenAiKey = options.openaiApiKey || process.env.OPENAI_API_KEY || this.openaiApiKey;
-    if (activeOpenAiKey && typeof activeOpenAiKey === 'string' && activeOpenAiKey.trim().length >= 16 && !/\s/.test(activeOpenAiKey.trim())) {
-      try {
-        const oaiResult = await this.queryOpenAICompatibleCloud(raw, activeOpenAiKey.trim(), options);
-        if (oaiResult && oaiResult.trim()) {
-          this.lastOpenAiError = null;
-          return oaiResult.trim();
+      // ── Tier 0b: Optional OpenAI-Compatible API fallback ──
+      const activeOpenAiKey = options.openaiApiKey || process.env.OPENAI_API_KEY || this.openaiApiKey;
+      if (activeOpenAiKey && typeof activeOpenAiKey === 'string' && activeOpenAiKey.trim().length >= 16 && !/\s/.test(activeOpenAiKey.trim())) {
+        try {
+          const oaiResult = await this.queryOpenAICompatibleCloud(raw, activeOpenAiKey.trim(), options);
+          if (oaiResult && oaiResult.trim()) {
+            this.lastOpenAiError = null;
+            return oaiResult.trim();
+          }
+        } catch (err) {
+          this.lastOpenAiError = this.sanitizeErrorMessage(err.message, activeOpenAiKey);
+          console.warn('[KnowledgeEngine] OpenAI-compatible fallback failed, failing over:', this.lastOpenAiError);
         }
-      } catch (err) {
-        this.lastOpenAiError = this.sanitizeErrorMessage(err.message, activeOpenAiKey);
-        console.warn('[KnowledgeEngine] OpenAI-compatible fallback failed, failing over:', this.lastOpenAiError);
       }
     }
 

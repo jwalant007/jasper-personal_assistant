@@ -120,24 +120,39 @@ Production URL: `https://jasper-personal-assistant.onrender.com`
 
 ## SPRINT 02 — JASPER INTELLIGENCE
 
-Existing foundations already present in repo: `server/knowledgeEngine.js`, `server/agentEngine.js`, `server/vectorMemory.js`, `server/os4/memoryAndVault.js`, `client/src/components/AudioConversationPage.jsx`, `client/src/components/Os4KnowledgeViews.jsx`, `tests/knowledge_engine.test.js`, `tests/wake_word_lifecycle.test.js`, `tests/global_voice_commands.test.js`.
+**Sprint 02 Release Status:** **`RELEASE READY WITH LIMITATIONS`** (verified & hardened 2027-01-02; **143 passed / 0 failed / 1 skipped** across 18 sequential test files; client production build PASS `index-DZ8fyKiP.js`; legacy ARGOS report route auth gap **FIXED**; **browser viewport QA and physical mic/speaker voice QA remain unverified**; Render `plan: free` uses **ephemeral storage**).
 
-| Part | Title | Status | Notes / Existing Assets |
-|---|---|---|---|
-| 1 | AI model integration & management | `IMPLEMENTED` | Gemini 2.5 + OpenAI + open-knowledge fallback active; Ollama local probe exists |
-| 2 | Intelligent intent recognition & classification | `IMPLEMENTED` | Rule-based classifier inside `server/core/orchestrator.js`; upgradeable to hybrid LLM-assisted classifier |
-| 3 | Long-term & short-term memory | `IMPLEMENTED` | `server/vectorMemory.js`, `server/os4/memoryAndVault.js` (consent, dedup, search) |
-| 4 | Context management across conversations | `NOT STARTED` | Needs unified multi-turn context window managed by CORE |
-| 5 | Personalization & user preference management | `IMPLEMENTED` | `core_runtime_prefs.json`, `core_permission_settings.json`, user profiles in `dbManager` |
-| 6 | Voice input & speech recognition | `IMPLEMENTED` | Web Speech integration; **requires real mic hardware testing** |
-| 7 | Natural voice output & TTS | `IMPLEMENTED` | Browser/server TTS; **requires real speaker hardware testing** |
-| 8 | Continuous voice conversation mode | `IMPLEMENTED` | `AudioConversationPage.jsx`; needs barge-in / interrupt reliability check |
-| 9 | Wake-word detection & microphone controls | `TESTING` | `tests/wake_word_lifecycle.test.js` exists; **requires physical mic verification** |
-| 10 | Multimodal input (text, images, docs, audio) | `IMPLEMENTED` | File/attachment picker in `Os3HomeView.jsx`; needs unified backend parsing via CORE |
-| 11 | Research & information verification | `IMPLEMENTED` | Wikipedia/DDG + OSINT citations; `knowledge_engine.test.js` hit transient live timeout earlier |
-| 12 | Conversation history & memory controls | `IMPLEMENTED` | Memory dashboard & session controls exist |
-| 13 | Model fallback & offline AI capabilities | `IMPLEMENTED` | Gemini → OpenAI → open-knowledge fallback; offline Ollama requires local daemon |
-| 14 | Intelligence testing & performance optimization | `NOT STARTED` | Scheduled after Sprint 01 completes |
+| Part | Title | Implementation | Verification | Evidence / Limitations |
+|---|---|---|---|---|
+| 1 | AI model integration & management | `IMPLEMENTED` | `PASSED` | `server/intelligence/modelManager.js`, `intelligenceRouter.js`, `IntelligenceHubPanel.jsx`. Auto-aligns `defaultModel` on provider switch. `ANTHROPIC_API_KEY` & `OLLAMA_URL` not configured (`REQUIRES_KEY` / `UNAVAILABLE`). |
+| 2 | Intelligent intent recognition & classification | `IMPLEMENTED` | `PASSED` | `server/intelligence/intentClassifier.js`, wired into `orchestrator.js` (`intentClassification`). 13 categories, fast-path chat, ambiguity gate, `0.0219 ms/op` (1,000-op benchmark). |
+| 3 | Long-term & short-term memory | `IMPLEMENTED` | `PASSED` | `server/intelligence/memoryContextManager.js`. Per-user isolation (`isOwnerRole: false`), secret blocklist, `"don't remember"` block on create & edit, dedup/conflict, TTL expiry, `5.79 ms/query` over 200 items. **Render free disk is ephemeral.** |
+| 4 | Context management across conversations | `IMPLEMENTED` | `PASSED` | `buildContext`: token budget, dedup, older-turn summarization, strict convo isolation, `10.07 ms/build`. |
+| 5 | Personalization & user preference management | `IMPLEMENTED` | `PASSED` | `intel_preferences.json`, `overrideSecurityRestrictions` hard-locked `false`. Visual UI toggle check awaits browser QA. |
+| 6 | Voice input & speech recognition | `IMPLEMENTED` | `NOT FULLY VERIFIED` | Browser `SpeechRecognition` STT with Start/Stop/Cancel controls in `IntelligenceHubPanel.jsx`. **Requires physical mic + browser verification.** |
+| 7 | Natural voice output & TTS | `IMPLEMENTED` | `NOT FULLY VERIFIED` | Browser `speechSynthesis` TTS (voice selector, speed slider, Play/Pause/Resume/Stop). **Requires physical speaker + browser verification.** |
+| 8 | Continuous voice conversation mode | `IMPLEMENTED` | `NOT FULLY VERIFIED` | Existing `AudioConversationPage.jsx` + `Interrupt` control. **Requires live audio barge-in QA.** |
+| 9 | Wake-word detection & microphone controls | `IMPLEMENTED` | `NOT FULLY VERIFIED` | `GET /api/intelligence/voice/status` (`offlineEngineInstalled: false`), `tests/wake_word_lifecycle.test.js` (PASS; headless mic skipped). **No offline wake-word binary (Porcupine/Vosk) bundled.** |
+| 10 | Multimodal input (text, image, pdf, audio, video) | `IMPLEMENTED` | `PASSED` | `server/intelligence/multimodalAndResearch.js` (allow-list, size caps, exe block, SHA-256, model capability check, client 64 KB text preview cap). Binary inference requires cloud multimodal key. |
+| 11 | Research & information verification | `IMPLEMENTED` | `PASSED` | Wraps `osintService.searchOsint`; valid `http(s)` URL filter (backend + frontend), credibility score, `verifiedFacts` vs `assumptions: []`. |
+| 12 | Conversation history & memory controls | `IMPLEMENTED` | `PASSED` | `intel_conversations.json`, empty messages rejected (`400`), delete preserves long-term memories (`longTermMemoriesPreserved: true`). **Render free disk is ephemeral.** |
+| 13 | Model fallback & offline AI capabilities | `IMPLEMENTED` | `PASSED` | `modelManager.js` transient retry (`ETIMEDOUT`/`429`/`5xx`), `skipCloudLlm: true` in `knowledgeEngine.js`, strict `PRIVACY_FALLBACK_BLOCKED`. Offline LLM needs local `OLLAMA_URL`. |
+| 14 | Intelligence testing & performance optimization | `IMPLEMENTED` | `PASSED` | `tests/sprint02_intelligence.test.js` (**9/9 PASS**), `tests/argos_reports_security.test.js` (**3/3 PASS**), 18-file sequential suite (**143 passed / 0 failed / 1 skipped**), `npm run build:client` (**PASS**, `51.94s`, `index-DZ8fyKiP.js`). |
+
+### Sprint 02 Hardening & Audit Summary (2027-01-02)
+- **Storage Hardening (`server/os4/storage.js`):** Added `resolveDataFile()` path-traversal guard (throws outside `server/data/`) and `.corrupt.<ts>.bak` preservation on malformed JSON instead of silently wiping corrupted files on next write.
+- **Render Storage Risk (`render.yaml`):** Verified `plan: free`, no persistent disk, no PostgreSQL — **all JSON/JSONL runtime state resets on redeploy/restart.** Safest future path (requires user approval): attach a Render Persistent Disk (`$0.25/GB/mo` on paid Starter plan) or migrate to PostgreSQL + `pgvector` (no paid infra or DB migration performed).
+- **Safe `npm audit fix` (no `--force`):**
+  - `server/` (`--omit=dev`): **`19 → 18`** (`express 4.22.2 → 4.22.3`; remaining: `whatsapp-web.js` tree, `samsung-tv-control` tree incl. abandoned `request`/`ip`, and `request`'s nested `qs`).
+  - `client/` (`--omit=dev`): **`8 → 2`** (`6` resolved: `baseline-browser-mapping`, `browserslist`, `nanoid`, `postcss`, `semver`, `source-map-js`; remaining: `vite` + `esbuild` requiring Vite 8.x major upgrade).
+- **ARGOS Report Route Security Fix (2027-01-02 — FIXED & VERIFIED):**
+  - Removed the 4 unauthenticated legacy handlers (`POST /api/intelligence/report`, `GET /api/intelligence/reports`, `GET /api/intelligence/reports/:id`, `DELETE /api/intelligence/reports/:id`) from before `authGuard` in `server/server.js` and mounted them inside `createIntelligenceRouter` (`getVerifiedCaller`, `readLimiter`/`writeLimiter`, `logSecurityAudit`).
+  - Hardened `server/intelligenceReportService.js` with strict regex ID validation (`^REP-\d{10,16}-[A-Z0-9]{4,8}$`), `REPORTS_DIR + path.sep` boundary check, atomic writes, per-owner pruning, coordinate/text bounds, and strict fail-closed `ownerId` isolation (even elevated owner roles receive `403` on other users' or legacy ownerless reports). Verified by `tests/argos_reports_security.test.js` (**3/3 PASS**, incl. live `server.js` `authGuard` check).
+- **Pre-existing Security Findings (remaining, outside ARGOS reports scope):**
+  - Other legacy public OSINT/geo routes (`server/server.js:735-1255`) remain before `authGuard` (open public API wrappers without private user data).
+  - Legacy client files (`App.jsx`, `JasperVideoStudioApp.jsx`, `JasperVisualMediaStudioModal.jsx`, `geminiClient.js`) read `localStorage.getItem('jasper_gemini_api_key')` / `VITE_GEMINI_API_KEY`; zero hardcoded key literals found; Sprint 02 `IntelligenceHubPanel.jsx` keeps all keys server-side only.
+- **Real Performance Measurements:** Intent classification `0.0219 ms/op` (1,000 ops), memory search `5.79 ms/query` (200 items), context build `10.07 ms/build`, multimodal validation `0.014 ms/op` (500 ops), heap `7.64 MB`.
+- **Browser QA Blocker:** `%LOCALAPPDATA%\Google\Chrome\User Data\DevToolsActivePort` absent (Chrome running without remote debugging; enable `chrome://inspect/#remote-debugging`).
 
 ---
 

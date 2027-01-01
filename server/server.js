@@ -947,69 +947,8 @@ app.get('/api/satellite/fires', async (req, res) => {
   }
 });
 
-// Generate Intelligence Report
-app.post('/api/intelligence/report', async (req, res) => {
-  try {
-    const { title, coordinates, locationName, investigationType, analystNotes } = req.body || {};
-    
-    // If coordinates provided, fetch location data for the report
-    let findings = req.body.findings || {};
-    if (coordinates && coordinates.lat !== undefined && coordinates.lon !== undefined) {
-      const lat = parseFloat(coordinates.lat);
-      const lon = parseFloat(coordinates.lon);
-      if (!isNaN(lat) && !isNaN(lon)) {
-        try {
-          const locationIntel = await osintService.getLocationIntelligence(lat, lon);
-          findings = {
-            geocoding: locationIntel.geocoding,
-            environmental: locationIntel.environmental,
-            elevation: locationIntel.elevation,
-            infrastructure: locationIntel.infrastructure,
-            timezone: locationIntel.timezone,
-            countryIntelligence: locationIntel.countryIntelligence,
-            historicalContext: locationIntel.historicalContext
-          };
-        } catch (e) {
-          console.warn('[Intelligence] Report data collection partial failure:', e.message);
-        }
-      }
-    }
-
-    const report = intelligenceReportService.generateReport({
-      title: title || `Intelligence Report — ${new Date().toLocaleString()}`,
-      investigationType: investigationType || 'geographic',
-      coordinates,
-      locationName,
-      findings,
-      analystNotes: analystNotes || '',
-      requestedBy: 'JASPER User'
-    });
-
-    res.json({ success: true, report, summary: intelligenceReportService.formatReportSummary(report) });
-  } catch (e) {
-    console.error('[Intelligence] Report generation error:', e.message);
-    res.status(500).json({ error: 'Report generation failed', details: e.message });
-  }
-});
-
-// List Intelligence Reports
-app.get('/api/intelligence/reports', (req, res) => {
-  const result = intelligenceReportService.listReports();
-  res.json(result);
-});
-
-// Get Specific Intelligence Report
-app.get('/api/intelligence/reports/:id', (req, res) => {
-  const result = intelligenceReportService.getReport(req.params.id);
-  if (result.error) return res.status(404).json(result);
-  res.json(result);
-});
-
-// Delete Intelligence Report
-app.delete('/api/intelligence/reports/:id', (req, res) => {
-  const result = intelligenceReportService.deleteReport(req.params.id);
-  res.json(result);
-});
+// Legacy ARGOS Intelligence report routes (/api/intelligence/report, /api/intelligence/reports*)
+// have been moved behind authGuard & verified req.auth inside createIntelligenceRouter().
 
 // News Intelligence for a query or location
 app.get('/api/osint/news', async (req, res) => {
@@ -1393,6 +1332,15 @@ app.use('/api/core', createCoreRouter({
   broadcastFn: (data) => {
     if (typeof broadcastToClients === 'function') broadcastToClients(data);
   }
+}));
+
+// Mount Sprint 02 Unified JASPER INTELLIGENCE Router (strictly behind AuthGuard & verified req.auth)
+const { createIntelligenceRouter } = require('./intelligence/intelligenceRouter');
+app.use('/api/intelligence', createIntelligenceRouter({
+  knowledgeEngine: require('./knowledgeEngine'),
+  osintService,
+  taskManager: require('./core/taskManager'),
+  intelligenceReportService
 }));
 
 // -------------------------------------------------------------
