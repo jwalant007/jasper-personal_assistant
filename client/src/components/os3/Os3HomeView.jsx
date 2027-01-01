@@ -35,6 +35,8 @@ export default function Os3HomeView({
   activeEmergency,
   isCloudColdStarting,
   pendingApprovalCount,
+  coreHealth,
+  onOpenCorePanel,
   currentUser
 }) {
   const [command, setCommand] = useState('');
@@ -380,6 +382,44 @@ export default function Os3HomeView({
           </div>
         </div>
       </section>
+
+      {/* Live Unified JASPER CORE Status Strip (real /api/core/health data) */}
+      {coreHealth && (
+        <section className="rounded-2xl border border-white/[0.08] bg-[#0B1019]/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center flex-wrap gap-2 text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+              <Cpu size={12} /> CORE {coreHealth.status}
+            </span>
+            <span className={`px-2 py-0.5 rounded-full border ${
+              coreHealth.runtimeMode === 'LOCAL'
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+            }`}>
+              {coreHealth.runtimeMode}
+            </span>
+            <div className="flex items-center flex-wrap gap-2 text-[10px] text-slate-300">
+              {(coreHealth.agents || []).filter(a => a.id !== 'core').map(a => (
+                <span key={a.id} className="inline-flex items-center gap-1">
+                  <span className={`w-1.5 h-1.5 rounded-full ${a.status === 'online' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  {a.name.split(' ')[0]}
+                </span>
+              ))}
+            </div>
+            <span className="text-slate-400">
+              Tasks: {coreHealth.totalTasks ?? 0} · Approvals: {coreHealth.pendingApprovals ?? 0}
+            </span>
+          </div>
+          {onOpenCorePanel && (
+            <button
+              type="button"
+              onClick={onOpenCorePanel}
+              className="px-3 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-medium cursor-pointer"
+            >
+              Open CORE Panel
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Three Specialised Agent Cards */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">

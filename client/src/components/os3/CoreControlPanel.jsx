@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Activity, AlertTriangle, CheckCircle2, Cloud, Cpu, Laptop, Loader2,
-  RefreshCw, ShieldAlert, ShieldCheck, X, XCircle, Terminal
+  Activity, AlertTriangle, CheckCircle2, Cloud, Compass, Cpu, Laptop, Loader2,
+  Lock, RefreshCw, ShieldAlert, ShieldCheck, X, XCircle, Terminal
 } from 'lucide-react';
 import { getApiBase } from '../../utils/apiConfig';
 
@@ -26,7 +26,7 @@ const RISK_STYLE = {
 };
 
 export default function CoreControlPanel({ open, onClose }) {
-  const [tab, setTab] = useState('approvals'); // approvals | tasks | agents | logs
+  const [tab, setTab] = useState('overview'); // overview | approvals | tasks | runtime | health | agents | audit | logs
   const [health, setHealth] = useState(null);
   const [agents, setAgents] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -36,40 +36,74 @@ export default function CoreControlPanel({ open, onClose }) {
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [authExpired, setAuthExpired] = useState(false);
+  const [rbacDeniedTabs, setRbacDeniedTabs] = useState({});
   const [destructiveChecks, setDestructiveChecks] = useState({});
   const [permSettings, setPermSettings] = useState(null);
   const [taskStats, setTaskStats] = useState(null);
   const [taskFilter, setTaskFilter] = useState({ search: '', status: '', agentId: '', environment: '', riskLevel: '' });
   const [expandedTaskId, setExpandedTaskId] = useState(null);
   const [detailedHealth, setDetailedHealth] = useState(null);
+  const [runtimeStatus, setRuntimeStatus] = useState(null);
+  const [queueStatus, setQueueStatus] = useState(null);
+  const [securityAudit, setSecurityAudit] = useState([]);
+  const [routeInput, setRouteInput] = useState('');
+  const [routePreview, setRoutePreview] = useState(null);
+  const inFlightRef = useRef(false);
+
+  const fetchJsonWithStatus = async (url) => {
+    const r = await fetch(url);
+    let body = null;
+    try { body = await r.json(); } catch {}
+    return { status: r.status, ok: r.ok, body };
+  };
 
   const loadAll = useCallback(async () => {
+    if (inFlightRef.current) return; // Prevent duplicate overlapping requests
+    inFlightRef.current = true;
     setLoading(true);
     setError('');
     try {
-      const [hRes, aRes, tRes, pRes, lRes, sRes, dRes] = await Promise.allSettled([
-        fetch(`${getApiBase()}/api/core/health`).then(r => r.ok ? r.json() : null),
-        fetch(`${getApiBase()}/api/core/agents`).then(r => r.ok ? r.json() : null),
-        fetch(`${getApiBase()}/api/core/tasks?limit=40`).then(r => r.ok ? r.json() : null),
-        fetch(`${getApiBase()}/api/core/approvals?limit=40`).then(r => r.ok ? r.json() : null),
-        fetch(`${getApiBase()}/api/core/logs?limit=50`).then(r => r.ok ? r.json() : null),
-        fetch(`${getApiBase()}/api/core/permissions/settings`).then(r => r.ok ? r.json() : null),
-        fetch(`${getApiBase()}/api/core/health/detailed`).then(r => r.ok ? r.json() : null)
+      const base = getApiBase();
+      const [hRes, aRes, tRes, pRes, lRes, sRes, dRes, rtRes, qRes, audRes] = await Promise.allSettled([
+        fetchJsonWithStatus(`${base}/api/core/health`),
+        fetchJsonWithStatus(`${base}/api/core/agents`),
+        fetchJsonWithStatus(`${base}/api/core/tasks?limit=40`),
+        fetchJsonWithStatus(`${base}/api/core/approvals?limit=40`),
+        fetchJsonWithStatus(`${base}/api/core/logs?limit=50`),
+        fetchJsonWithStatus(`${base}/api/core/permissions/settings`),
+        fetchJsonWithStatus(`${base}/api/core/health/detailed`),
+        fetchJsonWithStatus(`${base}/api/core/runtime/status`),
+        fetchJsonWithStatus(`${base}/api/core/queue/status`),
+        fetchJsonWithStatus(`${base}/api/core/security-audit?limit=50`)
       ]);
-      if (hRes.status === 'fulfilled' && hRes.value?.success) setHealth(hRes.value);
-      if (aRes.status === 'fulfilled' && Array.isArray(aRes.value?.agents)) setAgents(aRes.value.agents);
-      if (tRes.status === 'fulfilled' && Array.isArray(tRes.value?.tasks)) {
-        setTasks(tRes.value.tasks);
-        if (tRes.value.stats) setTaskStats(tRes.value.stats);
+
+      const unwrap = (settled) => (settled.status === 'fulfilled' ? settled.value : null);
+      const any401 = [hRes, aRes, tRes, pRes].some(r => unwrap(r)?.status === 401);
+      setAuthExpired(any401);
+      if (any401) {
+        setError('Authentication session expired or missing. Please sign in again to access JASPER CORE.');
+        return;
       }
-      if (pRes.status === 'fulfilled' && Array.isArray(pRes.value?.approvals)) setApprovals(pRes.value.approvals);
-      if (lRes.status === 'fulfilled' && Array.isArray(lRes.value?.logs)) setLogs(lRes.value.logs);
-      if (sRes.status === 'fulfilled' && sRes.value?.settings) setPermSettings(sRes.value.settings);
-      if (dRes.status === 'fulfilled' && dRes.value?.success) setDetailedHealth(dRes.value);
+
+      const denied = {};
+      const h = unwrap(hRes); if (h?.ok && h.body?.success) setHealth(h.body);
+      const a = unwrap(aRes); if (a?.ok && Array.isArray(a.body?.agents)) setAgents(a.body.agents);
+      const t = unwrap(tRes); if (t?.ok && Array.isArray(t.body?.tasks)) { setTasks(t.body.tasks); if (t.body.stats) setTaskStats(t.body.stats); }
+      const p = unwrap(pRes); if (p?.ok && Array.isArray(p.body?.approvals)) setApprovals(p.body.approvals);
+
+      const l = unwrap(lRes); if (l?.status === 403) denied.logs = true; else if (l?.ok && Array.isArray(l.body?.logs)) setLogs(l.body.logs);
+      const s = unwrap(sRes); if (s?.status === 403) denied.settings = true; else if (s?.ok && s.body?.settings) setPermSettings(s.body.settings);
+      const d = unwrap(dRes); if (d?.status === 403) denied.health = true; else if (d?.ok && d.body?.success) setDetailedHealth(d.body);
+      const rt = unwrap(rtRes); if (rt?.status === 403) denied.runtime = true; else if (rt?.ok && rt.body?.success) setRuntimeStatus(rt.body);
+      const q = unwrap(qRes); if (q?.ok && q.body?.success) setQueueStatus(q.body);
+      const aud = unwrap(audRes); if (aud?.status === 403) denied.audit = true; else if (aud?.ok && Array.isArray(aud.body?.records)) setSecurityAudit(aud.body.records);
+      setRbacDeniedTabs(denied);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
+      inFlightRef.current = false;
     }
   }, []);
 
@@ -174,6 +208,41 @@ export default function CoreControlPanel({ open, onClose }) {
     }
   };
 
+  const updateRuntimePreference = async (patch) => {
+    setError('');
+    try {
+      const res = await fetch(`${getApiBase()}/api/core/runtime/preferences`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      setRuntimeStatus(prev => (prev ? { ...prev, preferences: data.preferences } : prev));
+      setNotice('Runtime preferences saved.');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleRoutePreview = async (e) => {
+    e?.preventDefault();
+    if (!routeInput.trim()) return;
+    setError('');
+    try {
+      const res = await fetch(`${getApiBase()}/api/core/runtime/route-preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: routeInput.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      setRoutePreview(data.routes || []);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   if (!open) return null;
 
   const pendingApprovals = approvals.filter(a => a.status === 'PENDING');
@@ -241,10 +310,13 @@ export default function CoreControlPanel({ open, onClose }) {
         {/* Tabs */}
         <div className="flex items-center gap-1.5 px-4 pt-3 pb-2 border-b border-white/[0.07] overflow-x-auto no-scrollbar shrink-0">
           {[
+            { id: 'overview', label: 'Overview' },
             { id: 'approvals', label: `Approvals (${pendingApprovals.length})` },
             { id: 'tasks', label: `Tasks (${tasks.length})` },
+            { id: 'runtime', label: 'Runtime' },
             { id: 'health', label: `Health${detailedHealth?.overall ? ` · ${detailedHealth.overall}` : ''}` },
             { id: 'agents', label: `Agents (${agents.length || 5})` },
+            { id: 'audit', label: `Audit (${securityAudit.length})` },
             { id: 'logs', label: `Logs (${logs.length})` }
           ].map(t => (
             <button
@@ -261,6 +333,178 @@ export default function CoreControlPanel({ open, onClose }) {
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+          {tab === 'overview' && (
+            authExpired ? (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200 flex items-center gap-2">
+                <Lock size={16} /> Please sign in again to view live JASPER CORE telemetry.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px]">
+                  <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/10 p-3">
+                    <div className="text-slate-400">CORE STATUS</div>
+                    <div className="text-sm font-bold text-cyan-200 mt-1">{health?.status || '—'}</div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.08] bg-black/40 p-3">
+                    <div className="text-slate-400">RUNTIME MODE</div>
+                    <div className="text-sm font-bold text-white mt-1">{runtimeMode}</div>
+                    <div className="text-[9px] text-slate-500">Bridge: {health?.localBridge?.connected ? 'ONLINE' : 'OFFLINE'}</div>
+                  </div>
+                  <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3">
+                    <div className="text-slate-400">ACTIVE / QUEUED</div>
+                    <div className="text-sm font-bold text-sky-200 mt-1">{taskStats?.active ?? 0} / {taskStats?.queued ?? 0}</div>
+                  </div>
+                  <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3">
+                    <div className="text-slate-400">PENDING APPROVALS</div>
+                    <div className="text-sm font-bold text-amber-200 mt-1">{pendingApprovals.length}</div>
+                  </div>
+                </div>
+
+                {/* All 4 specialized agents + CORE */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {agents.map(a => (
+                    <div key={a.id} className="rounded-xl border border-white/[0.08] bg-black/35 p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-white">{a.name}</span>
+                        <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${
+                          a.status === 'online' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        }`}>{a.status}</span>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 truncate">{a.detail}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Recent Errors & Activity */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3 space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300">Recent Errors &amp; Warnings</div>
+                    {((detailedHealth?.recentErrors) || []).length === 0 ? (
+                      <div className="text-[11px] text-slate-500">No recent errors reported.</div>
+                    ) : (
+                      detailedHealth.recentErrors.slice(0, 4).map((er, i) => (
+                        <div key={i} className="text-[10px] font-mono text-rose-200 truncate">[{er.severity}] {er.event} · {er.agentId}</div>
+                      ))
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3 space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300">Recent Tasks</div>
+                    {tasks.length === 0 ? (
+                      <div className="text-[11px] text-slate-500">No tasks recorded yet.</div>
+                    ) : (
+                      tasks.slice(0, 4).map(t => (
+                        <div key={t.taskId} className="text-[10px] font-mono text-slate-300 flex justify-between gap-2">
+                          <span className="truncate">{t.userRequest}</span>
+                          <span className="text-slate-500 shrink-0">{t.status}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          )}
+
+          {tab === 'runtime' && (
+            rbacDeniedTabs.runtime ? (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-center gap-2">
+                <Lock size={15} /> Owner privileges are required to view and edit runtime preferences.
+              </div>
+            ) : !runtimeStatus ? (
+              <div className="text-center py-10 text-xs text-slate-500">Loading hybrid runtime status...</div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-white/[0.08] bg-black/40 p-3 space-y-1.5 text-[11px]">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300">Local Runtime</div>
+                    <div className="font-mono text-slate-300">Mode: {runtimeStatus.local?.mode} • Ollama: {runtimeStatus.local?.localAi?.available ? 'READY' : 'UNAVAILABLE'}</div>
+                    <div className="font-mono text-slate-400">Sandbox: {runtimeStatus.local?.sandbox?.enabled ? 'CONNECTED' : 'DISABLED (FAIL-CLOSED)'}</div>
+                    <div className="font-mono text-slate-400">RAM free: {runtimeStatus.local?.telemetry?.ramFreeMb ?? '—'} MB • Cores: {runtimeStatus.local?.telemetry?.cpuCores ?? '—'}</div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.08] bg-black/40 p-3 space-y-1.5 text-[11px]">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300">Cloud Runtime &amp; Queue</div>
+                    <div className="font-mono text-slate-300">Gemini: {runtimeStatus.cloud?.providers?.gemini ? 'ON' : 'OFF'} • OpenAI: {runtimeStatus.cloud?.providers?.openai ? 'ON' : 'OFF'}</div>
+                    <div className="font-mono text-slate-400">Queue: {queueStatus?.runningCount ?? 0} running / {queueStatus?.queuedCount ?? 0} queued (max {queueStatus?.maxConcurrent ?? 4})</div>
+                    <div className="font-mono text-slate-400">Cloud calls: {runtimeStatus.cloud?.stats?.calls ?? 0} • Retries: {runtimeStatus.cloud?.stats?.retries ?? 0}</div>
+                  </div>
+                </div>
+
+                {/* Editable Runtime Preferences */}
+                <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3 space-y-2.5 text-xs">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Execution Preferences</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input type="checkbox" checked={Boolean(runtimeStatus.preferences?.preferLocal)} onChange={e => updateRuntimePreference({ preferLocal: e.target.checked })} className="accent-cyan-500" />
+                      Prefer local execution
+                    </label>
+                    <select
+                      value={runtimeStatus.preferences?.preferredProvider || 'auto'}
+                      onChange={e => updateRuntimePreference({ preferredProvider: e.target.value })}
+                      className="rounded-lg bg-black/60 border border-white/[0.1] px-2.5 py-1.5 text-[11px] text-slate-200"
+                    >
+                      <option value="auto">Provider: Auto</option>
+                      <option value="gemini">Provider: Gemini</option>
+                      <option value="openai">Provider: OpenAI</option>
+                      <option value="open_knowledge">Provider: Open Knowledge</option>
+                      <option value="ollama">Provider: Local Ollama</option>
+                    </select>
+                    <select
+                      value={runtimeStatus.preferences?.maxCostTier || 'EXTERNAL_API'}
+                      onChange={e => updateRuntimePreference({ maxCostTier: e.target.value })}
+                      className="rounded-lg bg-black/60 border border-white/[0.1] px-2.5 py-1.5 text-[11px] text-slate-200"
+                    >
+                      <option value="FREE_LOCAL">Cost cap: Free Local</option>
+                      <option value="LOW">Cost cap: Low</option>
+                      <option value="MODERATE">Cost cap: Moderate</option>
+                      <option value="EXTERNAL_API">Cost cap: External API</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Live Route Preview Tester */}
+                <form onSubmit={handleRoutePreview} className="rounded-xl border border-white/[0.08] bg-black/35 p-3 space-y-2">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-violet-300">Hybrid Route Preview</div>
+                  <div className="flex gap-2">
+                    <input value={routeInput} onChange={e => setRouteInput(e.target.value)} placeholder="e.g., Open Notepad or Summarise a private local document using cloud AI" className="flex-1 rounded-lg bg-black/60 border border-white/[0.1] px-2.5 py-1.5 text-xs text-white placeholder-slate-500" />
+                    <button type="submit" className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-medium cursor-pointer shrink-0">Preview</button>
+                  </div>
+                  {Array.isArray(routePreview) && routePreview.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {routePreview.map((r, i) => (
+                        <div key={i} className="rounded-lg bg-black/50 border border-white/[0.06] px-2.5 py-1.5 text-[10px] font-mono text-slate-300 flex flex-wrap justify-between gap-2">
+                          <span><strong className="text-cyan-300">{r.environment}</strong> · {r.agent} · {r.action} ({r.riskLevel})</span>
+                          {r.requiresExternalTransmissionApproval && <span className="text-amber-300">PRIVACY APPROVAL REQUIRED</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </form>
+              </div>
+            )
+          )}
+
+          {tab === 'audit' && (
+            rbacDeniedTabs.audit ? (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-center gap-2">
+                <Lock size={15} /> Owner privileges are required to view immutable security audit records.
+              </div>
+            ) : securityAudit.length === 0 ? (
+              <div className="text-center py-10 text-xs text-slate-500">No security audit events recorded yet.</div>
+            ) : (
+              <div className="space-y-1.5 font-mono text-[10px]">
+                {securityAudit.map(rec => (
+                  <div key={rec.auditId} className="rounded-lg bg-black/45 border border-white/[0.07] px-2.5 py-2 space-y-0.5">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span><span className={rec.severity === 'CRITICAL' ? 'text-red-400' : rec.severity === 'WARNING' ? 'text-amber-400' : 'text-emerald-400'}>[{rec.severity}]</span> <span className="text-cyan-300">{rec.event}</span></span>
+                      <span className="text-slate-500">{new Date(rec.timestamp).toLocaleTimeString()}</span>
+                    </div>
+                    <div className="text-slate-400">agent: {rec.agentId} • actor: {rec.actorId || 'system'} • hash: {String(rec.recordHash || '').slice(0, 12)}…</div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
           {tab === 'approvals' && (
             <div className="space-y-3">
               {permSettings && (
@@ -582,7 +826,11 @@ export default function CoreControlPanel({ open, onClose }) {
           )}
 
           {tab === 'logs' && (
-            logs.length === 0 ? (
+            rbacDeniedTabs.logs ? (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-center gap-2">
+                <Lock size={15} /> Owner privileges are required to view centralized system logs.
+              </div>
+            ) : logs.length === 0 ? (
               <div className="text-center py-10 text-xs text-slate-500">No structured CORE logs yet.</div>
             ) : (
               <div className="space-y-1.5 font-mono text-[10px]">

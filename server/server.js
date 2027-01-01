@@ -1338,17 +1338,14 @@ app.use((req, res, next) => {
 });
 
 // Multi-User Context Extraction Middleware
-// Legacy widgets may read req.userId, but /api/core strictly derives identity from verified req.auth only.
+// Legacy non-CORE routes may read x-user-id to narrow profile context;
+// /api/core strictly ignores req.userId and derives identity ONLY from verified req.auth.
 app.use((req, res, next) => {
-  if (req.auth?.verified && req.auth.userId) {
-    req.userId = req.auth.userId;
-    return next();
-  }
   const headerUser = req.headers['x-user-id'];
   const queryUser = req.query.userId;
   const bodyUser = req.body && typeof req.body === 'object' ? req.body.userId : null;
   const rawUser = headerUser || queryUser || bodyUser;
-  req.userId = rawUser ? String(rawUser).trim().toLowerCase() : dbManager.getActiveUserId() || 'jwalant';
+  req.userId = rawUser ? String(rawUser).trim().toLowerCase() : (req.auth?.userId || dbManager.getActiveUserId() || 'jwalant');
   next();
 });
 

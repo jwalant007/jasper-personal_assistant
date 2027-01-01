@@ -725,7 +725,9 @@ export default function JasperOs3Shell({
                 reminders={reminders}
                 activeEmergency={activeEmergency}
                 isCloudColdStarting={isCloudColdStarting}
-                pendingApprovalCount={osStatus?.permissions?.pendingApprovals || 0}
+                pendingApprovalCount={coreHealth?.pendingApprovals ?? osStatus?.permissions?.pendingApprovals ?? 0}
+                coreHealth={coreHealth}
+                onOpenCorePanel={() => setCorePanelOpen(true)}
                 currentUser={currentUser}
               />
             )}

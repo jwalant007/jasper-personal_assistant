@@ -29,6 +29,8 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { EventEmitter } = require('node:events');
+const TEST_AUTH_TOKEN = process.env.JASPER_AUTH_TOKEN || 'jasper_test_token_sprint01_validation_32ch';
+process.env.JASPER_AUTH_TOKEN = TEST_AUTH_TOKEN;
 const { app, authAttemptTracker } = require('../server/server');
 const codeSandboxEngine = require('../server/codeSandboxEngine');
 const runnerService = require('../runner/sandboxRunnerService');
@@ -163,7 +165,7 @@ test('Sandbox Policy: System MUST fail closed and refuse host execution when no 
     assert.strictEqual(statusRes.body.enabled, false, 'Execution must be disabled without an external runner');
     assert.strictEqual(statusRes.body.mode, 'disabled_no_runner');
 
-    const execRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+    const execRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
       code: 'console.log("malicious_host_probe");',
       language: 'javascript'
     });
@@ -211,7 +213,7 @@ test('Sandbox Policy: Misconfigured runner without auth key MUST fail closed', a
     assert.strictEqual(status.enabled, false);
     assert.strictEqual(status.mode, 'misconfigured_runner');
 
-    const execRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+    const execRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
       code: 'console.log("unauth_runner_probe");',
       language: 'javascript'
     });
@@ -264,7 +266,7 @@ test('Sandbox Auth: /api/code/execute and cancel MUST reject missing or invalid 
 
 test('Sandbox Validation: PowerShell MUST be rejected with explicit isolation rationale', async () => {
   clearLimiter();
-  const resPs = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const resPs = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: 'Write-Host "probe"',
     language: 'powershell'
   });
@@ -275,7 +277,7 @@ test('Sandbox Validation: PowerShell MUST be rejected with explicit isolation ra
 test('Sandbox Validation: Code payloads exceeding 64 KB MUST be rejected', async () => {
   clearLimiter();
   const oversizedCode = 'console.log("a");\n'.repeat(5000);
-  const resOversize = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const resOversize = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: oversizedCode,
     language: 'javascript'
   });
@@ -285,7 +287,7 @@ test('Sandbox Validation: Code payloads exceeding 64 KB MUST be rejected', async
 test('Sandbox Validation: Unsupported languages MUST be rejected with 400', async () => {
   clearLimiter();
   for (const lang of ['ruby', 'bash', 'sh', 'php']) {
-    const res = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+    const res = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
       code: 'print(1)',
       language: lang
     });
@@ -295,7 +297,7 @@ test('Sandbox Validation: Unsupported languages MUST be rejected with 400', asyn
 
 test('Sandbox Security: /api/code/execute MUST reject destructive command patterns with 403', async () => {
   clearLimiter();
-  const resDestructive = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const resDestructive = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: 'Remove-Item -Recurse -Force C:\\Windows',
     language: 'powershell'
   });
@@ -1027,7 +1029,7 @@ test('[UNIT / MOCKED DOCKER] Isolated Runner Integration: End-to-end execution t
 
   // 2. JavaScript execution via runner controller
   clearLimiter();
-  const jsRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const jsRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: 'console.log("hello");',
     language: 'javascript'
   });
@@ -1039,7 +1041,7 @@ test('[UNIT / MOCKED DOCKER] Isolated Runner Integration: End-to-end execution t
   // 3. Canary server secret MUST NOT leak to runner
   clearLimiter();
   process.env.CANARY_MAIN_SERVER_SECRET = 'SUPER_SECRET_TOKEN_DO_NOT_LEAK';
-  const secretRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const secretRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: 'console.log("test");',
     language: 'javascript'
   });
@@ -1049,7 +1051,7 @@ test('[UNIT / MOCKED DOCKER] Isolated Runner Integration: End-to-end execution t
 
   // 4. Output stream truncation
   clearLimiter();
-  const floodRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const floodRes = await makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: 'FLOOD_SIMULATION',
     language: 'javascript'
   });
@@ -1058,7 +1060,7 @@ test('[UNIT / MOCKED DOCKER] Isolated Runner Integration: End-to-end execution t
 
   // 5. In-flight cancellation via main backend
   clearLimiter();
-  const sleepPromise = makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': 'jasper' }, {
+  const sleepPromise = makeRequest(app, 'POST', '/api/code/execute', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     code: 'SLEEP_SIMULATION',
     language: 'javascript',
     timeoutMs: 4000
@@ -1070,7 +1072,7 @@ test('[UNIT / MOCKED DOCKER] Isolated Runner Integration: End-to-end execution t
   assert.ok(activeRunnerIds.length > 0, 'Active runner job must be tracked');
   const targetId = activeRunnerIds[0];
 
-  const cancelRes = await makeRequest(app, 'POST', '/api/code/cancel', { 'x-jasper-token': 'jasper' }, {
+  const cancelRes = await makeRequest(app, 'POST', '/api/code/cancel', { 'x-jasper-token': TEST_AUTH_TOKEN }, {
     executionId: targetId
   });
   assert.strictEqual(cancelRes.statusCode, 200);
