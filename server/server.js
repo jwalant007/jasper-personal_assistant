@@ -1361,6 +1361,10 @@ app.use('/api/argos', createArgosRouter());
 const { createEcosystemRouter } = require('./ecosystem/ecosystemRouter');
 app.use('/api/ecosystem', createEcosystemRouter());
 
+// Mount Sprint 07 Personal Intelligence, Context Awareness & Daily Assistant Router (strictly behind AuthGuard & verified req.auth)
+const { createPersonalRouter } = require('./personal/personalRouter');
+app.use('/api/personal', createPersonalRouter());
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------

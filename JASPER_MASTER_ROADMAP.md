@@ -260,6 +260,24 @@ Existing foundations preserved: `server/tvController.js`, `server/phoneControlle
 
 ---
 
+## SPRINT 07 — PERSONAL INTELLIGENCE, CONTEXT AWARENESS & ALWAYS-AVAILABLE ASSISTANT
+
+**Sprint 07 Release Status:** **`CONDITIONAL GO`** (implemented & verified 2027-01-02; **zero new external npm dependencies**; client production build PASS `index-CxfzuqCo.js`, `PersonalAssistantCenter-BeclSfpb.js` lazy chunk `15.85 kB`; physical mic/speaker wake-word detection, live weather/news APIs, local OCR/Whisper, and Render persistent storage remain pending/external).
+
+| Part | Title | Status | Key Modules / Evidence | Limitations |
+|---|---|---|---|---|
+| 1 | Advanced long-term memory engine | `VERIFIED` | `server/personal/memoryCenter.js` (extends Sprint 02 `memoryContextManager`; 5 categories, selective extraction, sensitive block, temp cleanup) | Render `plan: free` disk is ephemeral |
+| 2 | Project-aware intelligence | `VERIFIED` | `server/personal/projectContextManager.js` (per-user & cross-project isolation, duplicate guard, auto-match & ambiguity flag) | Single-node JSON persistence |
+| 3 | Voice activation & continuous interaction | `IMPLEMENTED — NOT FULLY VERIFIED` | `server/personal/voiceSessionManager.js` (exact 8-state lifecycle, wake word config, privacy invariants, no raw audio stored) | Physical mic/speaker wake-word not hardware-tested |
+| 4 | Context awareness engine | `VERIFIED` | `server/personal/contextAwarenessManager.js` (explicit authorized sources, excluded apps, zero covert monitoring) | External desktop/browser bridges require opt-in |
+| 5 | Personal daily briefing engine | `TESTED WITH MOCK DATA` | `server/personal/dailyBriefingEngine.js` (honest unavailable weather/news, local calendar & reminders, duplicate delivery guard) | Live weather/news require external APIs/keys |
+| 6 | AI personality & behaviour engine | `VERIFIED` | `server/personal/personalityEngine.js` (centralized instruction layer; hard-locked safety/approval/privacy/accuracy invariants) | Single-node JSON persistence |
+| 7 | Multimodal intelligence engine | `IMPLEMENTED — NOT FULLY VERIFIED` | `server/personal/multimodalIntelligence.js` (reuses Sprint 02 validator + SENTINEL `fileSafety` & `aiSecurity`, cloud consent gate, fallback) | Local OCR/Whisper binaries not bundled |
+| 8–10 | Unified orchestrator, router & lazy UI | `VERIFIED` | `server/personal/personalOrchestrator.js`, `personalRouter.js` (`/api/personal`), `client/src/components/personal/PersonalAssistantCenter.jsx` (`ME` button) | Live browser viewport QA pending |
+| 12 | Automated testing | `VERIFIED` | `tests/sprint07_personal.test.js` (**2/2 PASS**) + full 29-file regression suite | Live mic skipped in headless env |
+
+---
+
 ## Missing External Config / API Keys / Hardware
 
 | Item | Status | Required For |

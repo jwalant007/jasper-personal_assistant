@@ -14,6 +14,7 @@ A hybrid local/cloud personal AI operating system built with **Node.js 20 + Expr
   4. **Sprint 04 — SENTINEL Security Engine:** Event monitor, deterministic threat detection, hashed sessions & CSRF, 5-role RBAC, file safety heuristics, prompt-injection defense, privacy redaction, AES-256-GCM secret management, incident response.
   5. **Sprint 05 — ARGOS ATLAS:** Public-source OSINT search, reliability scoring, entity resolution (no auto-merge), attributed relationship graph, GeoJSON intelligence, timelines, SHA-256 evidence provenance, 14-section report + PDF builder, watchlists (blocks private-individual monitoring).
   6. **Sprint 06 — Ecosystem & Hardware:** Device registry, SHA-256 single-use pairing tokens, local-only SSRF-guarded discovery, replay-guarded bridge heartbeat, offline queue, automation rules, sensitive notification redaction, MQTT/Home Assistant/ESP32 adapters, 10-tab Ecosystem Control Center.
+  7. **Sprint 07 — Personal Intelligence & Context Awareness:** Structured long-term memory center (reusing Sprint 02), project-aware context engine, 8-state voice activation & privacy lifecycle, authorized-only context awareness, daily briefing with local calendar/reminders & duplicate guard, centralized personality engine with locked safety invariants, unified multimodal engine (reusing SENTINEL file/AI safety), and lazy-loaded 8-tab Personal Intelligence Center (`ME`).
 
 > Note: A legacy Python prototype exists in `backend/`, `core/`, and `agents/`. Production runs entirely on Node.js/Express (`render.yaml`, `npm run start:prod`).
 

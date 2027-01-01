@@ -27,6 +27,7 @@ const AutomationCenter = React.lazy(() => import('../automation/AutomationCenter
 const SentinelCenter = React.lazy(() => import('../sentinel/SentinelCenter'));
 const ArgosAtlasCenter = React.lazy(() => import('../argos/ArgosAtlasCenter'));
 const EcosystemControlCenter = React.lazy(() => import('../ecosystem/EcosystemControlCenter'));
+const PersonalAssistantCenter = React.lazy(() => import('../personal/PersonalAssistantCenter'));
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -134,6 +135,7 @@ export default function JasperOs3Shell({
   const [sentinelPanelOpen, setSentinelPanelOpen] = useState(false);
   const [argosPanelOpen, setArgosPanelOpen] = useState(false);
   const [ecoPanelOpen, setEcoPanelOpen] = useState(false);
+  const [personalPanelOpen, setPersonalPanelOpen] = useState(false);
   const [coreHealth, setCoreHealth] = useState(null);
 
   useEffect(() => {
@@ -666,6 +668,15 @@ export default function JasperOs3Shell({
             </button>
 
             <button
+              onClick={() => setPersonalPanelOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-indigo-500/15 border border-white/[0.08] hover:border-indigo-500/35 text-slate-200 hover:text-indigo-200 text-xs font-medium cursor-pointer"
+              title="Open Personal Intelligence Center (Memory, Projects, Voice, Context, Daily Briefing, Personality & Multimodal)"
+            >
+              <Sparkles size={13} className="text-indigo-400" />
+              <span className="font-mono text-[10px]">ME</span>
+            </button>
+
+            <button
               onClick={() => setEcoPanelOpen(true)}
               className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-teal-500/15 border border-white/[0.08] hover:border-teal-500/35 text-slate-200 hover:text-teal-200 text-xs font-medium cursor-pointer"
               title="Open JASPER Ecosystem Control Center (Android, Desktop, Smart TV, MQTT/IoT, Home Assistant & Wearables)"
@@ -1045,6 +1056,16 @@ export default function JasperOs3Shell({
           <EcosystemControlCenter
             open={ecoPanelOpen}
             onClose={() => setEcoPanelOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Sprint 07 Unified Personal Intelligence Center */}
+      {personalPanelOpen && (
+        <Suspense fallback={null}>
+          <PersonalAssistantCenter
+            open={personalPanelOpen}
+            onClose={() => setPersonalPanelOpen(false)}
           />
         </Suspense>
       )}
