@@ -136,6 +136,15 @@ function createCoreRouter(deps = {}) {
     res.json({ success: true, logs });
   });
 
+  // Part 3 — Standardized Agent Communication Protocol telemetry
+  router.get('/protocol/status', (req, res) => {
+    res.json({ success: true, ...orchestrator.getCommunicationStatus() });
+  });
+
+  router.get('/protocol/events', (req, res) => {
+    res.json({ success: true, events: orchestrator.getCommunicationEvents(req.query.limit || 40) });
+  });
+
   // Authenticated local runtime bridge heartbeat
   router.post('/local-bridge/heartbeat', (req, res) => {
     const { hostId, platform, capabilities } = req.body || {};

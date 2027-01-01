@@ -144,13 +144,29 @@ export default function JasperOs3Shell({
             ? {
                 ...item,
                 status: evt.task.status,
+                progress: evt.task.progress ?? item.progress,
                 primaryAgent: evt.task.primaryAgent || item.primaryAgent,
                 involvedAgents: evt.task.involvedAgents || item.involvedAgents,
                 executionEnvironment: evt.task.executionEnvironment || item.executionEnvironment,
                 durationMs: evt.task.durationMs ?? item.durationMs,
+                errorCode: evt.task.errorCode || item.errorCode || null,
                 isMultiAgent: Boolean(evt.task.isMultiAgent),
                 response: evt.task.response || evt.task.error || item.response,
                 handoff: evt.task.handoff || item.handoff
+              }
+            : item
+        ));
+      } else if (evt.type === 'CORE_COMM_EVENT' && evt.event?.task_id) {
+        const ce = evt.event;
+        setOs3Feed(prev => prev.map(item =>
+          item.taskId === ce.task_id
+            ? {
+                ...item,
+                primaryAgent: ce.agent_id || item.primaryAgent,
+                executionEnvironment: ce.execution_environment || item.executionEnvironment,
+                errorCode: ce.error_code || item.errorCode || null,
+                commStatus: ce.status || item.commStatus || null,
+                durationMs: ce.execution_time ?? item.durationMs
               }
             : item
         ));

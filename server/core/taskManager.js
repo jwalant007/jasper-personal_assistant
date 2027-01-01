@@ -145,6 +145,39 @@ function canRetryTask(task) {
   return { ok: true };
 }
 
+/**
+ * Recover tasks left in non-terminal in-flight states after a backend restart/crash.
+ * Preserves WAITING_FOR_APPROVAL, COMPLETED, FAILED, and CANCELLED tasks intact.
+ */
+function recoverStaleTasksOnStartup() {
+  const list = loadTasks();
+  const inFlight = new Set([
+    TASK_STATUSES.RECEIVED,
+    TASK_STATUSES.ANALYSING,
+    TASK_STATUSES.APPROVED,
+    TASK_STATUSES.EXECUTING
+  ]);
+  const now = new Date().toISOString();
+  let recoveredCount = 0;
+  for (const task of list) {
+    if (inFlight.has(task.status)) {
+      task.status = TASK_STATUSES.FAILED;
+      task.progress = 100;
+      task.error = 'Interrupted by backend restart — task state recovered safely.';
+      task.errorCode = 'RESTART_RECOVERY';
+      task.recoveredAt = now;
+      task.updatedAt = now;
+      task.completedAt = now;
+      recoveredCount += 1;
+    }
+  }
+  if (recoveredCount > 0) {
+    saveTasks(list);
+    logEvent('warn', 'task.startup_recovery', { recoveredCount });
+  }
+  return { recoveredCount };
+}
+
 module.exports = {
   createTask,
   updateTask,
@@ -154,5 +187,6 @@ module.exports = {
   registerAbortController,
   unregisterAbortController,
   cancelTask,
-  canRetryTask
+  canRetryTask,
+  recoverStaleTasksOnStartup
 };

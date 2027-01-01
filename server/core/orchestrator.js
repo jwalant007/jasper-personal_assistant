@@ -20,14 +20,20 @@ const os = require('os');
 const path = require('path');
 const { WORKSPACE_ROOT, isSensitiveName, isSafeWorkspacePath } = require('../os4/storage');
 const {
+  PROTOCOL_VERSION,
   TASK_STATUSES,
+  COMM_STATUSES,
+  PRIORITIES,
   RISK_LEVELS,
+  makeUuid,
   createTaskEnvelope,
   validateTaskEnvelope,
-  createAgentResponse,
-  makeEnvelopeId
+  createStandardRequest,
+  createStandardResponse,
+  createAgentResponse
 } = require('./protocol');
 const { getAgentById, checkAgentsHealth } = require('./agentRegistry');
+const { createCommunicationManager, ERROR_CODES } = require('./communicationManager');
 const permissions = require('./permissionManager');
 const executionRouter = require('./executionRouter');
 const taskManager = require('./taskManager');
@@ -223,7 +229,318 @@ function createCoreOrchestrator(deps = {}) {
     } catch {}
   }
 
-  async function executeSubtask(subtask, envelope, timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {}) {
+  // Recover any stale in-flight tasks interrupted by a previous restart
+  taskManager.recoverStaleTasksOnStartup();
+
+  const commManager = createCommunicationManager({
+    registryDeps: { codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService },
+    broadcastFn
+  });
+
+  // Register real handlers for all 5 approved agents (no mocks, strictly CORE-authorized)
+  function registerCoreAgentHandlers() {
+    commManager.registerHandler('sentinel', async (req) => {
+      const started = Date.now();
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const ramPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
+      const sandbox = codeSandboxEngine?.getStatus?.() || { enabled: false, mode: 'disabled' };
+      const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
+      return createStandardResponse({
+        request_id: req.request_id,
+        task_id: req.task_id,
+        agent_id: 'sentinel',
+        status: COMM_STATUSES.SUCCESS,
+        result: {
+          summary: `SENTINEL Audit: Host ${os.platform()}/${os.arch()} online • CPU cores ${os.cpus().length} • RAM ${ramPct}% • Posture ${ramPct > 90 ? 'ELEVATED' : 'SECURE'} • Code sandbox ${sandbox.enabled ? 'connected' : 'disabled fail-closed'} • Pending approvals: ${pendingApr}.`,
+          metrics: {
+            platform: os.platform(),
+            arch: os.arch(),
+            cpuCores: os.cpus().length,
+            ramUsedPct: ramPct,
+            uptimeSec: Math.round(os.uptime()),
+            sandboxEnabled: Boolean(sandbox.enabled),
+            pendingApprovals: pendingApr
+          }
+        },
+        execution_time: Date.now() - started
+      });
+    }, { authorizedByCore: true });
+
+    commManager.registerHandler('core', async (req) => {
+      const started = Date.now();
+      const health = checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService });
+      const onlineCount = health.filter(a => a.status === 'online').length;
+      const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
+      return createStandardResponse({
+        request_id: req.request_id,
+        task_id: req.task_id,
+        agent_id: 'core',
+        status: COMM_STATUSES.SUCCESS,
+        result: {
+          summary: `JASPER CORE Operational (${executionRouter.getCurrentRuntimeMode()} runtime · Protocol v${PROTOCOL_VERSION}): ${onlineCount}/${health.length} agents online • ${pendingApr} pending approval(s) • ${taskManager.listTasks({ limit: 250 }).length} tracked task(s).`,
+          agents: health
+        },
+        execution_time: Date.now() - started
+      });
+    }, { authorizedByCore: true });
+
+    commManager.registerHandler('argos_atlas', async (req) => {
+      const started = Date.now();
+      if (req.task_type === 'public_cameras' && surveillanceService?.discoverPublicCameras) {
+        const disc = await surveillanceService.discoverPublicCameras({ provider: 'all', availableOnly: true, limit: 5 });
+        const providerSummary = (disc.providers || []).map(p => `${p.id}:${p.status}(${p.totalAvailable})`).join(', ');
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'argos_atlas',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `ARGOS ATLAS Camera Discovery: ${disc.totalMatched} live public camera(s) across global providers [${providerSummary}].`,
+            providers: disc.providers,
+            handoff: { tab: 'sentinel', subview: 'cameras', label: 'Open Camera Intelligence' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      if (req.task_type === 'iss_tracking' && satelliteService?.getLiveIssTelemetry) {
+        const iss = await satelliteService.getLiveIssTelemetry();
+        if (iss && !iss.error) {
+          const lat = Number(iss.latitude ?? iss.lat ?? 0).toFixed(2);
+          const lon = Number(iss.longitude ?? iss.lon ?? 0).toFixed(2);
+          const alt = Number(iss.altitudeKm ?? iss.altitude ?? 0).toFixed(1);
+          const vel = Number(iss.velocityKmH ?? iss.velocity ?? 0).toFixed(0);
+          return createStandardResponse({
+            request_id: req.request_id,
+            task_id: req.task_id,
+            agent_id: 'argos_atlas',
+            status: COMM_STATUSES.SUCCESS,
+            result: {
+              summary: `ARGOS ATLAS ISS Telemetry: Lat ${lat}°, Lon ${lon}° • Altitude ${alt} km • Velocity ${vel} km/h (source: wheretheiss.at).`,
+              iss,
+              handoff: { tab: 'atlas', label: 'Track on ARGOS ATLAS' }
+            },
+            execution_time: Date.now() - started
+          });
+        }
+      }
+      if (req.task_type === 'osint_search' && osintService?.searchOsint) {
+        const cleanedQuery = req.user_input.replace(/\b(osint|recon|search|find|lookup)\b/gi, '').trim() || req.user_input;
+        const osintRes = await osintService.searchOsint(cleanedQuery);
+        const geoCount = Array.isArray(osintRes?.locations) ? osintRes.locations.length : 0;
+        const newsCount = Array.isArray(osintRes?.news?.articles) ? osintRes.news.articles.length : 0;
+        const wikiCount = Array.isArray(osintRes?.wikipedia?.results) ? osintRes.wikipedia.results.length : 0;
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'argos_atlas',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `ARGOS ATLAS OSINT Search ("${cleanedQuery}"): Found ${geoCount} location match(es), ${newsCount} public news item(s), and ${wikiCount} Wikipedia reference(s).`,
+            osint: { geoCount, newsCount, wikiCount },
+            handoff: { tab: 'atlas', label: 'Open ARGOS ATLAS' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      const layerCount = satelliteService?.NASA_GIBS_LAYERS ? Object.keys(satelliteService.NASA_GIBS_LAYERS).length : 0;
+      return createStandardResponse({
+        request_id: req.request_id,
+        task_id: req.task_id,
+        agent_id: 'argos_atlas',
+        status: COMM_STATUSES.SUCCESS,
+        result: {
+          summary: `ARGOS ATLAS Ready (${layerCount || 'NASA GIBS'} public satellite layer(s), OpenStreetMap/Overpass & global public cameras accessible) for: "${req.user_input}".`,
+          handoff: { tab: 'atlas', label: 'Open ARGOS ATLAS' }
+        },
+        execution_time: Date.now() - started
+      });
+    }, { authorizedByCore: true });
+
+    commManager.registerHandler('automation', async (req) => {
+      const started = Date.now();
+      const action = req.context?.action || `automation:${req.task_type}`;
+      const targetResource = req.context?.targetResource || 'general';
+      const viaLocalBridge = Boolean(req.context?.viaLocalBridge);
+
+      if (action === 'automation:files_preview') {
+        const preview = safePreviewWorkspaceFiles();
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'automation',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `AUTOMATION Workspace Scan (Read-Only): ${preview.directories ?? 0} directories and ${preview.files ?? 0} files inside "${preview.root}" (sensitive files excluded).`,
+            data: preview
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      if (action === 'automation:code_studio_status') {
+        const sb = codeSandboxEngine?.getStatus?.() || { enabled: false, mode: 'disabled', message: 'No isolated sandbox runner connected.' };
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'automation',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `AUTOMATION Code Studio: Sandbox mode "${sb.mode}" (${sb.enabled ? 'RUNNER CONNECTED' : 'DISABLED FAIL-CLOSED'}). ${sb.message || ''}`.trim(),
+            data: sb,
+            handoff: { tab: 'automation', subview: 'codeStudio', label: 'Open Code Studio' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      if (action === 'automation:device_status') {
+        const tvConnected = Boolean(tvController?.isConnected?.() || tvController?.getStatus?.()?.connected);
+        const phoneConnected = Boolean(phoneController?.isConnected?.() || phoneController?.getStatus?.()?.connected);
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'automation',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `AUTOMATION Device Ecosystem (${executionRouter.getCurrentRuntimeMode()}): Host ${os.platform()}/${os.arch()} online • Smart TV ${tvConnected ? 'connected' : 'not paired'} • Android ADB ${phoneConnected ? 'connected' : 'not paired'}.`,
+            devices: { host: `${os.platform()}/${os.arch()}`, tvConnected, phoneConnected },
+            handoff: { tab: 'devices', label: 'Open Device Manager' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      if (action === 'automation:script_run') {
+        const sb = codeSandboxEngine?.getStatus?.() || { enabled: false, message: 'No isolated sandbox runner connected.' };
+        if (!sb.enabled) {
+          return createStandardResponse({
+            request_id: req.request_id,
+            task_id: req.task_id,
+            agent_id: 'automation',
+            status: COMM_STATUSES.UNAVAILABLE,
+            error_code: ERROR_CODES.AGENT_UNAVAILABLE,
+            error_message: sb.message,
+            result: { summary: `Script execution blocked fail-closed: ${sb.message}`, sandboxEnabled: false },
+            execution_time: Date.now() - started
+          });
+        }
+      }
+      if (action === 'automation:workflow_run') {
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'automation',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `AUTOMATION Workflow Request accepted (${req.execution_environment}). Review triggers and steps inside Workflow Builder.`,
+            handoff: { tab: 'workflows', label: 'Open Workflow Builder' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      return createStandardResponse({
+        request_id: req.request_id,
+        task_id: req.task_id,
+        agent_id: 'automation',
+        status: COMM_STATUSES.SUCCESS,
+        result: {
+          summary: `AUTOMATION accepted "${action}" on target "${targetResource}" (${req.execution_environment}). ${viaLocalBridge ? 'Queued for connected local bridge.' : 'Executed safely.'}`,
+          action,
+          targetResource
+        },
+        execution_time: Date.now() - started
+      });
+    }, { authorizedByCore: true });
+
+    commManager.registerHandler('intelligence', async (req) => {
+      const started = Date.now();
+      const action = req.context?.action || 'intelligence:query';
+      const requestContext = req.context?.requestContext || {};
+
+      if (action === 'intelligence:studio_3d') {
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'intelligence',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `INTELLIGENCE routed your 3D design brief to 3D Studio. Interactive Three.js hologram viewport is ready; Blender export requires Blender on your desktop host.`,
+            handoff: { tab: 'studio3d', prompt: req.user_input, label: 'Open 3D Studio' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      if (action === 'intelligence:studio_creative') {
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'intelligence',
+          status: COMM_STATUSES.SUCCESS,
+          result: {
+            summary: `INTELLIGENCE routed your creative brief to Creative Studio. External image/video generation uses configured provider API keys.`,
+            handoff: { tab: 'creative', prompt: req.user_input, label: 'Open Creative Studio' }
+          },
+          execution_time: Date.now() - started
+        });
+      }
+      if (agentEngine?.processQuery) {
+        const res = await agentEngine.processQuery({
+          query: req.user_input,
+          model: requestContext.model || 'gemini-2.5-flash',
+          userKey: requestContext.userKey || '',
+          timezone: requestContext.timezone || 'Asia/Kolkata',
+          sessionId: requestContext.sessionId || 'default',
+          userId: req.context?.ownerId || 'jwalant',
+          previousStep: req.context?.previousStep || null
+        });
+        const text = (res?.response || res?.text || '').trim();
+        if (text) {
+          return createStandardResponse({
+            request_id: req.request_id,
+            task_id: req.task_id,
+            agent_id: 'intelligence',
+            status: COMM_STATUSES.SUCCESS,
+            result: { summary: text, source: 'agentEngine' },
+            execution_time: Date.now() - started
+          });
+        }
+      }
+      if (knowledgeEngine?.resolveUniversalQuery) {
+        const text = await knowledgeEngine.resolveUniversalQuery(req.user_input, {
+          userName: req.context?.ownerId || 'Sir',
+          timezone: requestContext.timezone || 'Asia/Kolkata'
+        });
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'intelligence',
+          status: COMM_STATUSES.SUCCESS,
+          result: { summary: text || 'No answer available.', source: 'knowledgeEngine' },
+          execution_time: Date.now() - started
+        });
+      }
+      return createStandardResponse({
+        request_id: req.request_id,
+        task_id: req.task_id,
+        agent_id: 'intelligence',
+        status: COMM_STATUSES.UNAVAILABLE,
+        error_code: ERROR_CODES.AGENT_UNAVAILABLE,
+        error_message: 'Intelligence engine is unavailable in this runtime.',
+        result: { summary: 'Intelligence engine is unavailable in this runtime.', source: 'unavailable' },
+        execution_time: Date.now() - started
+      });
+    }, { authorizedByCore: true });
+  }
+
+  registerCoreAgentHandlers();
+
+  function mapCommToTaskStatus(commStatus) {
+    if (commStatus === COMM_STATUSES.SUCCESS) return TASK_STATUSES.COMPLETED;
+    if (commStatus === COMM_STATUSES.CANCELLED) return TASK_STATUSES.CANCELLED;
+    if (commStatus === COMM_STATUSES.WAITING_FOR_APPROVAL) return TASK_STATUSES.WAITING_FOR_APPROVAL;
+    if (commStatus === COMM_STATUSES.RUNNING) return TASK_STATUSES.EXECUTING;
+    return TASK_STATUSES.FAILED; // FAILED or UNAVAILABLE
+  }
+
+  async function executeSubtask(subtask, envelope, timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {}, extraContext = {}) {
     const started = Date.now();
     const route = executionRouter.routeExecution({ agentId: subtask.agent, action: subtask.action });
 
@@ -240,190 +557,48 @@ function createCoreOrchestrator(deps = {}) {
       });
     }
 
-    try {
-      const work = (async () => {
-        if (subtask.agent === 'sentinel' && (subtask.action === 'sentinel:security_audit' || subtask.action === 'sentinel:system_monitor')) {
-          const totalMem = os.totalmem();
-          const freeMem = os.freemem();
-          const ramPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
-          const sandbox = codeSandboxEngine?.getStatus?.() || { enabled: false, mode: 'disabled' };
-          const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
-          return {
-            summary: `SENTINEL Audit: Host ${os.platform()}/${os.arch()} online • CPU cores ${os.cpus().length} • RAM ${ramPct}% • Posture ${ramPct > 90 ? 'ELEVATED' : 'SECURE'} • Code sandbox ${sandbox.enabled ? 'connected' : 'disabled fail-closed'} • Pending approvals: ${pendingApr}.`,
-            metrics: {
-              platform: os.platform(),
-              arch: os.arch(),
-              cpuCores: os.cpus().length,
-              ramUsedPct: ramPct,
-              uptimeSec: Math.round(os.uptime()),
-              sandboxEnabled: Boolean(sandbox.enabled),
-              pendingApprovals: pendingApr
-            }
-          };
-        }
+    // Build standardized Protocol v1.1 request and dispatch strictly through Communication Manager
+    const stdReq = createStandardRequest({
+      request_id: makeUuid(),
+      task_id: envelope.taskId,
+      source: 'core',
+      target_agent: subtask.agent,
+      task_type: subtask.taskType || subtask.action.split(':')[1] || 'general_query',
+      user_input: envelope.userRequest,
+      execution_environment: route.environment,
+      permissions_required: getAgentById(subtask.agent)?.requiredPermissions || [],
+      priority: subtask.riskLevel === RISK_LEVELS.HIGH ? PRIORITIES.CRITICAL : PRIORITIES.NORMAL,
+      context: {
+        action: subtask.action,
+        targetResource: subtask.targetResource,
+        viaLocalBridge: route.viaLocalBridge,
+        ownerId: envelope.ownerId || 'jwalant',
+        requestContext,
+        ...(extraContext || {})
+      }
+    });
 
-        if (subtask.agent === 'core' && (subtask.taskType === 'core_status' || subtask.action === 'core:status')) {
-          const health = checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService });
-          const onlineCount = health.filter(a => a.status === 'online').length;
-          const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
-          return {
-            summary: `JASPER CORE Operational (${executionRouter.getCurrentRuntimeMode()} runtime): ${onlineCount}/${health.length} agents online • ${pendingApr} pending approval(s) • ${taskManager.listTasks({ limit: 250 }).length} tracked task(s).`,
-            agents: health
-          };
-        }
+    const stdRes = await commManager.dispatch(stdReq, {
+      fromCore: true,
+      timeoutMs,
+      signal: extraContext?.signal || null
+    });
 
-        if (subtask.agent === 'argos_atlas') {
-          if (subtask.taskType === 'public_cameras' && surveillanceService?.discoverPublicCameras) {
-            const disc = await surveillanceService.discoverPublicCameras({ provider: 'all', availableOnly: true, limit: 5 });
-            const providerSummary = (disc.providers || []).map(p => `${p.id}:${p.status}(${p.totalAvailable})`).join(', ');
-            return {
-              summary: `ARGOS ATLAS Camera Discovery: ${disc.totalMatched} live public camera(s) across global providers [${providerSummary}].`,
-              providers: disc.providers,
-              handoff: { tab: 'sentinel', subview: 'cameras', label: 'Open Camera Intelligence' }
-            };
-          }
-          if (subtask.taskType === 'iss_tracking' && satelliteService?.getLiveIssTelemetry) {
-            const iss = await satelliteService.getLiveIssTelemetry();
-            if (iss && !iss.error) {
-              const lat = Number(iss.latitude ?? iss.lat ?? 0).toFixed(2);
-              const lon = Number(iss.longitude ?? iss.lon ?? 0).toFixed(2);
-              const alt = Number(iss.altitudeKm ?? iss.altitude ?? 0).toFixed(1);
-              const vel = Number(iss.velocityKmH ?? iss.velocity ?? 0).toFixed(0);
-              return {
-                summary: `ARGOS ATLAS ISS Telemetry: Lat ${lat}°, Lon ${lon}° • Altitude ${alt} km • Velocity ${vel} km/h (source: wheretheiss.at).`,
-                iss,
-                handoff: { tab: 'atlas', label: 'Track on ARGOS ATLAS' }
-              };
-            }
-          }
-          if (subtask.taskType === 'osint_search' && osintService?.searchOsint) {
-            const cleanedQuery = envelope.userRequest.replace(/\b(osint|recon|search|find|lookup)\b/gi, '').trim() || envelope.userRequest;
-            const osintRes = await osintService.searchOsint(cleanedQuery);
-            const geoCount = Array.isArray(osintRes?.locations) ? osintRes.locations.length : 0;
-            const newsCount = Array.isArray(osintRes?.news?.articles) ? osintRes.news.articles.length : 0;
-            const wikiCount = Array.isArray(osintRes?.wikipedia?.results) ? osintRes.wikipedia.results.length : 0;
-            return {
-              summary: `ARGOS ATLAS OSINT Search ("${cleanedQuery}"): Found ${geoCount} location match(es), ${newsCount} public news item(s), and ${wikiCount} Wikipedia reference(s).`,
-              osint: { geoCount, newsCount, wikiCount },
-              handoff: { tab: 'atlas', label: 'Open ARGOS ATLAS' }
-            };
-          }
-          const layerCount = satelliteService?.NASA_GIBS_LAYERS ? Object.keys(satelliteService.NASA_GIBS_LAYERS).length : 0;
-          return {
-            summary: `ARGOS ATLAS Ready (${layerCount || 'NASA GIBS'} public satellite layer(s), OpenStreetMap/Overpass & global public cameras accessible) for: "${envelope.userRequest}".`,
-            handoff: { tab: 'atlas', label: 'Open ARGOS ATLAS' }
-          };
-        }
-
-        if (subtask.agent === 'automation') {
-          if (subtask.action === 'automation:files_preview') {
-            const preview = safePreviewWorkspaceFiles();
-            return {
-              summary: `AUTOMATION Workspace Scan (Read-Only): ${preview.directories ?? 0} directories and ${preview.files ?? 0} files inside "${preview.root}" (sensitive files excluded).`,
-              data: preview
-            };
-          }
-          if (subtask.action === 'automation:code_studio_status') {
-            const sb = codeSandboxEngine?.getStatus?.() || { enabled: false, mode: 'disabled', message: 'No isolated sandbox runner connected.' };
-            return {
-              summary: `AUTOMATION Code Studio: Sandbox mode "${sb.mode}" (${sb.enabled ? 'RUNNER CONNECTED' : 'DISABLED FAIL-CLOSED'}). ${sb.message || ''}`.trim(),
-              data: sb,
-              handoff: { tab: 'automation', subview: 'codeStudio', label: 'Open Code Studio' }
-            };
-          }
-          if (subtask.action === 'automation:device_status') {
-            const tvConnected = Boolean(tvController?.isConnected?.() || tvController?.getStatus?.()?.connected);
-            const phoneConnected = Boolean(phoneController?.isConnected?.() || phoneController?.getStatus?.()?.connected);
-            return {
-              summary: `AUTOMATION Device Ecosystem (${executionRouter.getCurrentRuntimeMode()}): Host ${os.platform()}/${os.arch()} online • Smart TV ${tvConnected ? 'connected' : 'not paired'} • Android ADB ${phoneConnected ? 'connected' : 'not paired'}.`,
-              devices: { host: `${os.platform()}/${os.arch()}`, tvConnected, phoneConnected },
-              handoff: { tab: 'devices', label: 'Open Device Manager' }
-            };
-          }
-          if (subtask.action === 'automation:script_run') {
-            const sb = codeSandboxEngine?.getStatus?.() || { enabled: false, message: 'No isolated sandbox runner connected.' };
-            if (!sb.enabled) {
-              return { summary: `Script execution blocked fail-closed: ${sb.message}`, sandboxEnabled: false };
-            }
-          }
-          if (subtask.action === 'automation:workflow_run') {
-            return {
-              summary: `AUTOMATION Workflow Request accepted (${route.environment}). Review triggers and steps inside Workflow Builder.`,
-              handoff: { tab: 'workflows', label: 'Open Workflow Builder' }
-            };
-          }
-          return {
-            summary: `AUTOMATION accepted "${subtask.action}" on target "${subtask.targetResource}" (${route.environment}). ${route.viaLocalBridge ? 'Queued for connected local bridge.' : 'Executed safely.'}`,
-            action: subtask.action,
-            targetResource: subtask.targetResource
-          };
-        }
-
-        if (subtask.agent === 'intelligence' && subtask.action === 'intelligence:studio_3d') {
-          return {
-            summary: `INTELLIGENCE routed your 3D design brief to 3D Studio. Interactive Three.js hologram viewport is ready; Blender export requires Blender on your desktop host.`,
-            handoff: { tab: 'studio3d', prompt: envelope.userRequest, label: 'Open 3D Studio' }
-          };
-        }
-
-        if (subtask.agent === 'intelligence' && subtask.action === 'intelligence:studio_creative') {
-          return {
-            summary: `INTELLIGENCE routed your creative brief to Creative Studio. External image/video generation uses configured provider API keys.`,
-            handoff: { tab: 'creative', prompt: envelope.userRequest, label: 'Open Creative Studio' }
-          };
-        }
-
-        // Default: INTELLIGENCE agent via real agentEngine / knowledgeEngine with per-request context
-        if (agentEngine?.processQuery) {
-          const res = await agentEngine.processQuery({
-            query: envelope.userRequest,
-            model: requestContext.model || 'gemini-2.5-flash',
-            userKey: requestContext.userKey || '',
-            timezone: requestContext.timezone || 'Asia/Kolkata',
-            sessionId: requestContext.sessionId || 'default',
-            userId: envelope.ownerId || 'jwalant'
-          });
-          const text = (res?.response || res?.text || '').trim();
-          if (text) return { summary: text, source: 'agentEngine' };
-        }
-        if (knowledgeEngine?.resolveUniversalQuery) {
-          const text = await knowledgeEngine.resolveUniversalQuery(envelope.userRequest, {
-            userName: envelope.ownerId || 'Sir',
-            timezone: requestContext.timezone || 'Asia/Kolkata'
-          });
-          return { summary: text || 'No answer available.', source: 'knowledgeEngine' };
-        }
-        return { summary: 'Intelligence engine is unavailable in this runtime.', source: 'unavailable' };
-      })();
-
-      const data = await withTimeout(work, timeoutMs, `${subtask.agent}:${subtask.action}`);
-      return createAgentResponse({
+    const mappedStatus = mapCommToTaskStatus(stdRes.status);
+    return {
+      ...createAgentResponse({
         taskId: envelope.taskId,
-        agentId: subtask.agent,
-        status: TASK_STATUSES.COMPLETED,
+        agentId: stdRes.agent_id,
+        status: mappedStatus,
         environment: route.environment,
-        result: data,
-        durationMs: Date.now() - started
-      });
-    } catch (err) {
-      logEvent('error', 'agent.execution_failed', {
-        requestId: envelope.requestId,
-        taskId: envelope.taskId,
-        agentId: subtask.agent,
-        environment: route.environment,
-        durationMs: Date.now() - started,
-        error: err.message
-      });
-      return createAgentResponse({
-        taskId: envelope.taskId,
-        agentId: subtask.agent,
-        status: TASK_STATUSES.FAILED,
-        environment: route.environment,
-        error: { code: 'AGENT_ERROR', message: err.message },
-        result: { summary: `[${subtask.agent.toUpperCase()}] Encountered an isolated error: ${err.message}` },
-        durationMs: Date.now() - started
-      });
-    }
+        result: stdRes.result || { summary: stdRes.error_message || 'Completed.' },
+        error: stdRes.error_code ? { code: stdRes.error_code, message: stdRes.error_message } : null,
+        durationMs: stdRes.execution_time
+      }),
+      commStatus: stdRes.status,
+      requestId: stdRes.request_id,
+      errorCode: stdRes.error_code
+    };
   }
 
   async function submit({
@@ -448,8 +623,8 @@ function createCoreOrchestrator(deps = {}) {
       }
     }
 
-    const requestId = makeEnvelopeId('req');
-    const taskId = makeEnvelopeId('tsk');
+    const requestId = makeUuid();
+    const taskId = makeUuid();
     const plan = classifyAndPlan(clean, manualAgent);
     const primary = plan[0];
     const highestRisk = plan.some(p => p.riskLevel === RISK_LEVELS.HIGH)
@@ -539,12 +714,16 @@ function createCoreOrchestrator(deps = {}) {
 
     try {
       if (safeParallel) {
-        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext)));
+        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal })));
       } else {
+        let previousStep = null;
         for (const step of plan) {
           if (controller.signal.aborted) break;
-          const r = await executeSubtask(step, envelope, timeoutMs, requestContext);
+          const r = await executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, previousStep });
           responses.push(r);
+          if (r.status === TASK_STATUSES.COMPLETED && r.result?.summary) {
+            previousStep = { agent: r.agentId, summary: String(r.result.summary).slice(0, 600) };
+          }
         }
       }
     } finally {
@@ -666,7 +845,7 @@ function createCoreOrchestrator(deps = {}) {
     const plan = classifyAndPlan(retried.userRequest, retried.primaryAgent);
     const envelope = createTaskEnvelope({
       taskId: retried.taskId,
-      requestId: makeEnvelopeId('req'),
+      requestId: makeUuid(),
       sourceAgent: 'core',
       destinationAgent: retried.primaryAgent,
       userRequest: retried.userRequest,
@@ -683,11 +862,19 @@ function createCoreOrchestrator(deps = {}) {
     submit,
     resolveApproval,
     retryTask,
-    cancelTask: taskManager.cancelTask,
+    cancelTask: (taskId, actorId) => {
+      commManager.cancelDispatch(taskId);
+      return taskManager.cancelTask(taskId, actorId);
+    },
+    commManager,
+    getCommunicationStatus: () => commManager.getStatus(),
+    getCommunicationEvents: (limit) => commManager.getRecentEvents(limit),
     getHealth: () => ({
       status: 'OPERATIONAL',
+      protocolVersion: PROTOCOL_VERSION,
       runtimeMode: executionRouter.getCurrentRuntimeMode(),
       localBridge: executionRouter.getLocalBridgeStatus(),
+      protocol: commManager.getStatus(),
       agents: checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService }),
       pendingApprovals: permissions.listApprovals({ status: 'PENDING' }).length,
       totalTasks: taskManager.listTasks({ limit: 250 }).length,

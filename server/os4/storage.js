@@ -30,7 +30,20 @@ function writeJsonAtomic(filename, data) {
   const full = path.join(DATA_DIR, filename);
   const tmp = `${full}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, full);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.renameSync(tmp, full);
+      return full;
+    } catch (err) {
+      if ((err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES') && attempt < 4) {
+        const waitUntil = Date.now() + 15 * (attempt + 1);
+        while (Date.now() < waitUntil) { /* brief sync backoff for Windows rename locks */ }
+        continue;
+      }
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+      throw err;
+    }
+  }
   return full;
 }
 

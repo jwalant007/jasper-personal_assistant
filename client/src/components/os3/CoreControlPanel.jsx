@@ -168,6 +168,11 @@ export default function CoreControlPanel({ open, onClose }) {
                 <span className="text-[10px] font-mono text-slate-400">
                   Bridge: {health?.localBridge?.connected ? 'CONNECTED' : 'OFFLINE'}
                 </span>
+                {health?.protocol && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
+                    Protocol v{health.protocol.protocolVersion} · {health.protocol.activeCount} active · {health.protocol.stats?.dispatched || 0} sent
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-400 truncate">Unified 5-agent registry, risk-tiered approvals &amp; persistent task lifecycle</p>
             </div>

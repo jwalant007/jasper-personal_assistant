@@ -225,13 +225,18 @@ export default function Os3HomeView({
                       )}
                       {item.status && item.status !== 'COMPLETED' && (
                         <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                          item.status === 'FAILED' || item.status === 'CANCELLED'
+                          item.status === 'FAILED' || item.status === 'CANCELLED' || item.status === 'UNAVAILABLE'
                             ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                             : item.status === 'WAITING_FOR_APPROVAL'
                             ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                             : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
                         }`}>
-                          {item.status}
+                          {item.status}{item.errorCode ? ` · ${item.errorCode}` : ''}
+                        </span>
+                      )}
+                      {typeof item.durationMs === 'number' && item.status === 'COMPLETED' && (
+                        <span className="text-[10px] font-mono text-slate-500" title="Execution duration">
+                          {item.durationMs}ms
                         </span>
                       )}
                       {item.taskId && (
