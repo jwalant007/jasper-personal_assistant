@@ -21,12 +21,12 @@ import {
 } from './Os3StudioViews';
 import Os3SettingsView from './Os3SettingsView';
 import PermissionGateModal from './PermissionGateModal';
-import CoreControlPanel from './CoreControlPanel';
-import IntelligenceHubPanel from './IntelligenceHubPanel';
-import AutomationCenter from '../automation/AutomationCenter';
-import SentinelCenter from '../sentinel/SentinelCenter';
-import ArgosAtlasCenter from '../argos/ArgosAtlasCenter';
-import EcosystemControlCenter from '../ecosystem/EcosystemControlCenter';
+const CoreControlPanel = React.lazy(() => import('./CoreControlPanel'));
+const IntelligenceHubPanel = React.lazy(() => import('./IntelligenceHubPanel'));
+const AutomationCenter = React.lazy(() => import('../automation/AutomationCenter'));
+const SentinelCenter = React.lazy(() => import('../sentinel/SentinelCenter'));
+const ArgosAtlasCenter = React.lazy(() => import('../argos/ArgosAtlasCenter'));
+const EcosystemControlCenter = React.lazy(() => import('../ecosystem/EcosystemControlCenter'));
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -989,41 +989,65 @@ export default function JasperOs3Shell({
       />
 
       {/* Sprint 01 Unified JASPER CORE Control Panel */}
-      <CoreControlPanel
-        open={corePanelOpen}
-        onClose={() => setCorePanelOpen(false)}
-      />
+      {corePanelOpen && (
+        <Suspense fallback={null}>
+          <CoreControlPanel
+            open={corePanelOpen}
+            onClose={() => setCorePanelOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Sprint 02 Unified JASPER Intelligence Studio */}
-      <IntelligenceHubPanel
-        open={intelPanelOpen}
-        onClose={() => setIntelPanelOpen(false)}
-        onSubmitPrompt={(text) => handleOrchestrate(text, 'intelligence', [])}
-      />
+      {intelPanelOpen && (
+        <Suspense fallback={null}>
+          <IntelligenceHubPanel
+            open={intelPanelOpen}
+            onClose={() => setIntelPanelOpen(false)}
+            onSubmitPrompt={(text) => handleOrchestrate(text, 'intelligence', [])}
+          />
+        </Suspense>
+      )}
 
       {/* Sprint 03 Unified JASPER Automation Center */}
-      <AutomationCenter
-        open={autoPanelOpen}
-        onClose={() => setAutoPanelOpen(false)}
-      />
+      {autoPanelOpen && (
+        <Suspense fallback={null}>
+          <AutomationCenter
+            open={autoPanelOpen}
+            onClose={() => setAutoPanelOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Sprint 04 Unified SENTINEL Security Center */}
-      <SentinelCenter
-        open={sentinelPanelOpen}
-        onClose={() => setSentinelPanelOpen(false)}
-      />
+      {sentinelPanelOpen && (
+        <Suspense fallback={null}>
+          <SentinelCenter
+            open={sentinelPanelOpen}
+            onClose={() => setSentinelPanelOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Sprint 05 Unified ARGOS ATLAS Intelligence Engine */}
-      <ArgosAtlasCenter
-        open={argosPanelOpen}
-        onClose={() => setArgosPanelOpen(false)}
-      />
+      {argosPanelOpen && (
+        <Suspense fallback={null}>
+          <ArgosAtlasCenter
+            open={argosPanelOpen}
+            onClose={() => setArgosPanelOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Sprint 06 Unified JASPER Ecosystem Control Center */}
-      <EcosystemControlCenter
-        open={ecoPanelOpen}
-        onClose={() => setEcoPanelOpen(false)}
-      />
+      {ecoPanelOpen && (
+        <Suspense fallback={null}>
+          <EcosystemControlCenter
+            open={ecoPanelOpen}
+            onClose={() => setEcoPanelOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
