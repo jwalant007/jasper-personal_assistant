@@ -34,6 +34,8 @@ const {
 } = require('./protocol');
 const { getAgentById, checkAgentsHealth } = require('./agentRegistry');
 const { createCommunicationManager, ERROR_CODES } = require('./communicationManager');
+const { createLocalRuntime } = require('./localRuntime');
+const { createCloudRuntime } = require('./cloudRuntime');
 const permissions = require('./permissionManager');
 const executionRouter = require('./executionRouter');
 const taskManager = require('./taskManager');
@@ -94,6 +96,9 @@ function classifyAndPlan(message, manualAgent = null) {
   const isPureDesignPrompt = (wants3D || wantsCreative) && !/\b(check|audit|scan|monitor|inspect|report|verify|diagnose)\b/i.test(lower);
 
   // HIGH risk destructive/privileged checks first
+  if (/\b(upload private|transfer private data|export secrets)\b/i.test(lower) || (/\b(private|confidential|local)\b/i.test(lower) && /\b(document|file|pdf|doc|note)\b/i.test(lower) && /\b(summari[sz]e|analy[sz]e|explain|review|external ai|cloud|gemini|openai|gpt)\b/i.test(lower))) {
+    subtasks.push({ agent: 'core', action: 'core:private_data_upload', taskType: 'private_upload', targetResource: 'private_local_document' });
+  }
   if (/\b(delete file|remove file|erase file|wipe folder|rm -rf)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:files_delete', taskType: 'file_delete', targetResource: text.slice(0, 120) });
   }
@@ -123,7 +128,7 @@ function classifyAndPlan(message, manualAgent = null) {
   if (/\b(run script|execute script|execute code|run code|compile code)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:script_run', taskType: 'script_execution', targetResource: 'sandbox_runner' });
   }
-  if (/\b(change setting|update setting|open app|launch app)\b/i.test(lower)) {
+  if (/\b(change setting|update setting|open app|launch app|open notepad|open calculator|open explorer|open terminal|launch vs ?code|open chrome)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:app_control', taskType: 'app_control', targetResource: text.slice(0, 100) });
   }
   if (/\b(run workflow|trigger workflow|start morning routine|automate )\b/i.test(lower)) {
@@ -196,7 +201,7 @@ function classifyAndPlan(message, manualAgent = null) {
 
   return subtasks.map(st => {
     const risk = permissions.checkRequiresApproval(st.action);
-    const route = executionRouter.routeExecution({ agentId: st.agent, action: st.action });
+    const route = executionRouter.routeExecution({ agentId: st.agent, action: st.action, userInput: text });
     return {
       ...st,
       riskLevel: risk.riskLevel,
@@ -204,6 +209,8 @@ function classifyAndPlan(message, manualAgent = null) {
       requiresStrongConfirm: risk.requiresStrongConfirm,
       approvalReason: risk.reason,
       environment: route.environment,
+      costTier: route.costTier,
+      requiresExternalTransmissionApproval: Boolean(route.requiresExternalTransmissionApproval),
       route
     };
   });
@@ -231,6 +238,20 @@ function createCoreOrchestrator(deps = {}) {
 
   // Recover any stale in-flight tasks interrupted by a previous restart
   taskManager.recoverStaleTasksOnStartup();
+
+  const localRuntime = createLocalRuntime({
+    codeSandboxEngine,
+    tvController,
+    phoneController,
+    ollamaBridge: deps.ollamaBridge
+  });
+  const cloudRuntime = createCloudRuntime({
+    agentEngine,
+    knowledgeEngine,
+    osintService,
+    satelliteService,
+    surveillanceService
+  });
 
   const commManager = createCommunicationManager({
     registryDeps: { codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService },
@@ -269,6 +290,36 @@ function createCoreOrchestrator(deps = {}) {
 
     commManager.registerHandler('core', async (req) => {
       const started = Date.now();
+      if (req.context?.action === 'core:private_data_upload') {
+        if (!req.context?.permissionVerified) {
+          return createStandardResponse({
+            request_id: req.request_id,
+            task_id: req.task_id,
+            agent_id: 'core',
+            status: COMM_STATUSES.FAILED,
+            error_code: ERROR_CODES.PERMISSION_REJECTED,
+            error_message: 'Explicit privacy approval is required before sending private local data to an external cloud AI model.',
+            execution_time: Date.now() - started
+          });
+        }
+        const aiRes = await cloudRuntime.runAiInference({
+          query: req.user_input,
+          provider: executionRouter.getUserPreferences().preferredProvider === 'ollama' ? 'auto' : executionRouter.getUserPreferences().preferredProvider,
+          dataSensitivity: 'PRIVATE_LOCAL',
+          externalTransmissionApproved: true,
+          userId: req.context?.ownerId || 'jwalant'
+        });
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'core',
+          status: aiRes.ok ? COMM_STATUSES.SUCCESS : COMM_STATUSES.FAILED,
+          error_code: aiRes.ok ? null : (aiRes.error_code || ERROR_CODES.NETWORK_FAILURE),
+          error_message: aiRes.ok ? null : aiRes.error,
+          result: aiRes.ok ? { summary: aiRes.text, source: aiRes.source, environment: 'HYBRID' } : null,
+          execution_time: Date.now() - started
+        });
+      }
       const health = checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService });
       const onlineCount = health.filter(a => a.status === 'online').length;
       const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
@@ -362,18 +413,40 @@ function createCoreOrchestrator(deps = {}) {
       const action = req.context?.action || `automation:${req.task_type}`;
       const targetResource = req.context?.targetResource || 'general';
       const viaLocalBridge = Boolean(req.context?.viaLocalBridge);
+      const permissionVerified = Boolean(req.context?.permissionVerified);
 
       if (action === 'automation:files_preview') {
-        const preview = safePreviewWorkspaceFiles();
+        const preview = await localRuntime.executeLocalOperation({ action, fromCore: true });
         return createStandardResponse({
           request_id: req.request_id,
           task_id: req.task_id,
           agent_id: 'automation',
-          status: COMM_STATUSES.SUCCESS,
-          result: {
-            summary: `AUTOMATION Workspace Scan (Read-Only): ${preview.directories ?? 0} directories and ${preview.files ?? 0} files inside "${preview.root}" (sensitive files excluded).`,
+          status: preview.ok ? COMM_STATUSES.SUCCESS : COMM_STATUSES.FAILED,
+          error_code: preview.ok ? null : preview.error_code,
+          error_message: preview.ok ? null : preview.error,
+          result: preview.ok ? {
+            summary: `AUTOMATION Workspace Scan (Read-Only): ${preview.directoryCount ?? 0} directories and ${preview.fileCount ?? 0} files inside "${preview.root}" (sensitive files excluded).`,
             data: preview
-          },
+          } : null,
+          execution_time: Date.now() - started
+        });
+      }
+      if (action === 'automation:app_control') {
+        const appRes = await localRuntime.executeLocalOperation({
+          action,
+          targetResource,
+          payload: { appName: req.user_input },
+          permissionVerified,
+          fromCore: true
+        });
+        return createStandardResponse({
+          request_id: req.request_id,
+          task_id: req.task_id,
+          agent_id: 'automation',
+          status: appRes.ok ? COMM_STATUSES.SUCCESS : COMM_STATUSES.FAILED,
+          error_code: appRes.ok ? null : appRes.error_code,
+          error_message: appRes.ok ? null : appRes.error,
+          result: appRes.ok ? { summary: appRes.note, ...appRes } : null,
           execution_time: Date.now() - started
         });
       }
@@ -481,39 +554,27 @@ function createCoreOrchestrator(deps = {}) {
           execution_time: Date.now() - started
         });
       }
-      if (agentEngine?.processQuery) {
-        const res = await agentEngine.processQuery({
-          query: req.user_input,
-          model: requestContext.model || 'gemini-2.5-flash',
-          userKey: requestContext.userKey || '',
-          timezone: requestContext.timezone || 'Asia/Kolkata',
-          sessionId: requestContext.sessionId || 'default',
-          userId: req.context?.ownerId || 'jwalant',
-          previousStep: req.context?.previousStep || null
-        });
-        const text = (res?.response || res?.text || '').trim();
-        if (text) {
-          return createStandardResponse({
-            request_id: req.request_id,
-            task_id: req.task_id,
-            agent_id: 'intelligence',
-            status: COMM_STATUSES.SUCCESS,
-            result: { summary: text, source: 'agentEngine' },
-            execution_time: Date.now() - started
-          });
-        }
-      }
-      if (knowledgeEngine?.resolveUniversalQuery) {
-        const text = await knowledgeEngine.resolveUniversalQuery(req.user_input, {
-          userName: req.context?.ownerId || 'Sir',
-          timezone: requestContext.timezone || 'Asia/Kolkata'
-        });
+      const prefs = executionRouter.getUserPreferences();
+      const chosenProvider = prefs.preferredProvider === 'ollama' ? 'auto' : prefs.preferredProvider;
+      const aiRes = await cloudRuntime.runAiInference({
+        query: req.user_input,
+        provider: chosenProvider,
+        model: requestContext.model || 'gemini-2.5-flash',
+        userKey: requestContext.userKey || '',
+        timezone: requestContext.timezone || 'Asia/Kolkata',
+        sessionId: requestContext.sessionId || 'default',
+        userId: req.context?.ownerId || 'jwalant',
+        previousStep: req.context?.previousStep || null,
+        dataSensitivity: req.context?.dataSensitivity || 'PUBLIC',
+        externalTransmissionApproved: Boolean(req.context?.externalTransmissionApproved)
+      });
+      if (aiRes.ok) {
         return createStandardResponse({
           request_id: req.request_id,
           task_id: req.task_id,
           agent_id: 'intelligence',
           status: COMM_STATUSES.SUCCESS,
-          result: { summary: text || 'No answer available.', source: 'knowledgeEngine' },
+          result: { summary: aiRes.text, source: aiRes.source },
           execution_time: Date.now() - started
         });
       }
@@ -521,10 +582,10 @@ function createCoreOrchestrator(deps = {}) {
         request_id: req.request_id,
         task_id: req.task_id,
         agent_id: 'intelligence',
-        status: COMM_STATUSES.UNAVAILABLE,
-        error_code: ERROR_CODES.AGENT_UNAVAILABLE,
-        error_message: 'Intelligence engine is unavailable in this runtime.',
-        result: { summary: 'Intelligence engine is unavailable in this runtime.', source: 'unavailable' },
+        status: aiRes.error_code === 'SERVICE_UNAVAILABLE' ? COMM_STATUSES.UNAVAILABLE : COMM_STATUSES.FAILED,
+        error_code: aiRes.error_code || ERROR_CODES.AGENT_CRASH,
+        error_message: aiRes.error || 'Intelligence engine error.',
+        result: { summary: aiRes.error || 'Intelligence engine is unavailable in this runtime.' },
         execution_time: Date.now() - started
       });
     }, { authorizedByCore: true });
@@ -542,7 +603,12 @@ function createCoreOrchestrator(deps = {}) {
 
   async function executeSubtask(subtask, envelope, timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {}, extraContext = {}) {
     const started = Date.now();
-    const route = executionRouter.routeExecution({ agentId: subtask.agent, action: subtask.action });
+    const route = executionRouter.routeExecution({
+      agentId: subtask.agent,
+      action: subtask.action,
+      userInput: envelope.userRequest,
+      ollamaAvailable: localRuntime.getLocalAiStatus().available
+    });
 
     // Honest hybrid boundary enforcement: cloud never fakes laptop operations
     if (!route.canExecuteHere && !route.viaLocalBridge) {
@@ -572,6 +638,9 @@ function createCoreOrchestrator(deps = {}) {
         action: subtask.action,
         targetResource: subtask.targetResource,
         viaLocalBridge: route.viaLocalBridge,
+        permissionVerified: Boolean(extraContext?.permissionVerified),
+        dataSensitivity: route.factors?.dataSensitivity || 'PUBLIC',
+        externalTransmissionApproved: Boolean(extraContext?.externalTransmissionApproved),
         ownerId: envelope.ownerId || 'jwalant',
         requestContext,
         ...(extraContext || {})
@@ -701,7 +770,7 @@ function createCoreOrchestrator(deps = {}) {
     return runPlannedTask(task, envelope, plan, { executionMode, timeoutMs, requestContext });
   }
 
-  async function runPlannedTask(task, envelope, plan, { executionMode = 'sequential', timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {} } = {}) {
+  async function runPlannedTask(task, envelope, plan, { executionMode = 'sequential', timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {}, permissionVerified = false, externalTransmissionApproved = false } = {}) {
     const startedAll = Date.now();
     const controller = new AbortController();
     taskManager.registerAbortController(task.taskId, controller);
@@ -714,12 +783,12 @@ function createCoreOrchestrator(deps = {}) {
 
     try {
       if (safeParallel) {
-        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal })));
+        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, permissionVerified, externalTransmissionApproved })));
       } else {
         let previousStep = null;
         for (const step of plan) {
           if (controller.signal.aborted) break;
-          const r = await executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, previousStep });
+          const r = await executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, previousStep, permissionVerified, externalTransmissionApproved });
           responses.push(r);
           if (r.status === TASK_STATUSES.COMPLETED && r.result?.summary) {
             previousStep = { agent: r.agentId, summary: String(r.result.summary).slice(0, 600) };
@@ -827,7 +896,11 @@ function createCoreOrchestrator(deps = {}) {
       ownerId: task.ownerId
     });
 
-    const execRes = await runPlannedTask(approvedTask, envelope, plan, { executionMode: 'sequential' });
+    const execRes = await runPlannedTask(approvedTask, envelope, plan, {
+      executionMode: 'sequential',
+      permissionVerified: true,
+      externalTransmissionApproved: approval.proposedAction === 'core:private_data_upload'
+    });
     return { ok: true, decision: 'APPROVED', approval: consumed.approval, ...execRes };
   }
 
@@ -867,6 +940,29 @@ function createCoreOrchestrator(deps = {}) {
       return taskManager.cancelTask(taskId, actorId);
     },
     commManager,
+    localRuntime,
+    cloudRuntime,
+    getRuntimeStatus: () => ({
+      runtimeMode: executionRouter.getCurrentRuntimeMode(),
+      localBridge: executionRouter.getLocalBridgeStatus(),
+      local: localRuntime.getStatus(),
+      cloud: cloudRuntime.getStatus(),
+      preferences: executionRouter.getUserPreferences()
+    }),
+    previewRoute: (message, manualAgent = null) => {
+      const plan = classifyAndPlan(message, manualAgent);
+      return plan.map(p => ({
+        agent: p.agent,
+        action: p.action,
+        riskLevel: p.riskLevel,
+        requiresApproval: p.requiresApproval,
+        requiresExternalTransmissionApproval: p.requiresExternalTransmissionApproval,
+        environment: p.environment,
+        costTier: p.costTier,
+        reason: p.route?.reason,
+        factors: p.route?.factors
+      }));
+    },
     getCommunicationStatus: () => commManager.getStatus(),
     getCommunicationEvents: (limit) => commManager.getRecentEvents(limit),
     getHealth: () => ({

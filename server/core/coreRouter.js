@@ -145,6 +145,24 @@ function createCoreRouter(deps = {}) {
     res.json({ success: true, events: orchestrator.getCommunicationEvents(req.query.limit || 40) });
   });
 
+  // Part 4 — Hybrid Execution Engine (LOCAL + CLOUD + HYBRID) endpoints
+  router.get('/runtime/status', (req, res) => {
+    res.json({ success: true, ...orchestrator.getRuntimeStatus() });
+  });
+
+  router.put('/runtime/preferences', (req, res) => {
+    const prefs = executionRouter.setUserPreferences(req.body || {});
+    res.json({ success: true, preferences: prefs });
+  });
+
+  router.post('/runtime/route-preview', (req, res) => {
+    const { message = '', manualAgent = null } = req.body || {};
+    if (!String(message).trim()) {
+      return res.status(400).json({ success: false, error: 'message is required.' });
+    }
+    res.json({ success: true, routes: orchestrator.previewRoute(message, manualAgent) });
+  });
+
   // Authenticated local runtime bridge heartbeat
   router.post('/local-bridge/heartbeat', (req, res) => {
     const { hostId, platform, capabilities } = req.body || {};

@@ -55,7 +55,8 @@ const RISK_LEVELS = Object.freeze({
 
 const ENVIRONMENTS = Object.freeze({
   LOCAL: 'LOCAL',
-  CLOUD: 'CLOUD'
+  CLOUD: 'CLOUD',
+  HYBRID: 'HYBRID'
 });
 
 const VALID_AGENTS = new Set(['core', 'automation', 'intelligence', 'sentinel', 'argos_atlas']);

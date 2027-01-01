@@ -218,6 +218,8 @@ export default function Os3HomeView({
                         <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                           item.executionEnvironment === 'LOCAL'
                             ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                            : item.executionEnvironment === 'HYBRID'
+                            ? 'bg-violet-500/15 text-violet-300 border-violet-500/30'
                             : 'bg-sky-500/10 text-sky-300 border-sky-500/25'
                         }`}>
                           {item.executionEnvironment}
