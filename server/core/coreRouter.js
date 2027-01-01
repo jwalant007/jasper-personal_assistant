@@ -1,0 +1,135 @@
+/**
+ * J.A.S.P.E.R. Sprint 01 — Unified CORE Express Router (/api/core)
+ * Mounted strictly behind authGuard + multi-user context in server/server.js.
+ */
+'use strict';
+
+const express = require('express');
+const { getAgents } = require('./agentRegistry');
+const permissions = require('./permissionManager');
+const executionRouter = require('./executionRouter');
+const taskManager = require('./taskManager');
+const logger = require('./logger');
+const { createCoreOrchestrator } = require('./orchestrator');
+
+function createCoreRouter(deps = {}) {
+  const router = express.Router();
+  const orchestrator = createCoreOrchestrator(deps);
+
+  // Health & agent availability
+  router.get('/health', (req, res) => {
+    res.json({ success: true, ...orchestrator.getHealth() });
+  });
+
+  // Agent registry definitions + live status
+  router.get('/agents', (req, res) => {
+    const health = orchestrator.getHealth().agents;
+    const defs = getAgents().map(a => {
+      const live = health.find(h => h.id === a.id) || {};
+      return { ...a, status: live.status || a.status, detail: live.detail || '' };
+    });
+    res.json({ success: true, runtimeMode: executionRouter.getCurrentRuntimeMode(), agents: defs });
+  });
+
+  // Unified CORE execution entrypoint
+  router.post('/execute', async (req, res) => {
+    try {
+      const { message, manualAgent = null, executionMode = 'sequential', idempotencyKey = null } = req.body || {};
+      const result = await orchestrator.submit({
+        message,
+        manualAgent,
+        executionMode,
+        idempotencyKey,
+        ownerId: req.userId || 'jwalant'
+      });
+      if (!result.ok) {
+        return res.status(result.statusCode || 400).json({ success: false, error: result.error });
+      }
+      res.json({ success: true, ...result });
+    } catch (err) {
+      logger.logEvent('error', 'api.execute_error', { error: err.message });
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Persistent task management
+  router.get('/tasks', (req, res) => {
+    const tasks = taskManager.listTasks({
+      status: req.query.status || null,
+      agentId: req.query.agentId || null,
+      limit: req.query.limit || 50
+    });
+    res.json({ success: true, tasks, total: tasks.length });
+  });
+
+  router.get('/tasks/:id', (req, res) => {
+    const task = taskManager.getTask(req.params.id);
+    if (!task) return res.status(404).json({ success: false, error: 'Task not found.' });
+    res.json({ success: true, task });
+  });
+
+  router.post('/tasks/:id/cancel', (req, res) => {
+    const result = orchestrator.cancelTask(req.params.id, req.userId || 'jwalant');
+    if (!result.ok) return res.status(result.statusCode || 400).json({ success: false, error: result.error });
+    res.json({ success: true, task: result.task });
+  });
+
+  router.post('/tasks/:id/retry', async (req, res) => {
+    try {
+      const result = await orchestrator.retryTask(req.params.id);
+      if (!result.ok) return res.status(result.statusCode || 400).json({ success: false, error: result.error });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Persistent task-bound approvals
+  router.get('/approvals', (req, res) => {
+    const approvals = permissions.listApprovals({
+      status: req.query.status || null,
+      limit: req.query.limit || 50
+    });
+    res.json({ success: true, approvals, pendingCount: approvals.filter(a => a.status === 'PENDING').length });
+  });
+
+  router.post('/approvals/:id/decision', async (req, res) => {
+    try {
+      const { decision, confirmDestructive = false, taskId, action, targetResource } = req.body || {};
+      const result = await orchestrator.resolveApproval(req.params.id, {
+        decision,
+        confirmDestructive: confirmDestructive === true,
+        decidedBy: req.userId || 'jwalant',
+        taskId,
+        action,
+        targetResource
+      });
+      if (!result.ok) return res.status(result.statusCode || 400).json({ success: false, error: result.error });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Structured redacted logs
+  router.get('/logs', (req, res) => {
+    const logs = logger.getRecentLogs(req.query.limit || 80, {
+      taskId: req.query.taskId || null,
+      agentId: req.query.agentId || null,
+      level: req.query.level || null
+    });
+    res.json({ success: true, logs });
+  });
+
+  // Authenticated local runtime bridge heartbeat
+  router.post('/local-bridge/heartbeat', (req, res) => {
+    const { hostId, platform, capabilities } = req.body || {};
+    const status = executionRouter.recordLocalBridgeHeartbeat({ hostId, platform, capabilities });
+    logger.logEvent('info', 'bridge.heartbeat', { agentId: 'core', environment: 'LOCAL', hostId: status.hostId });
+    res.json({ success: true, localBridge: status });
+  });
+
+  return router;
+}
+
+module.exports = { createCoreRouter };

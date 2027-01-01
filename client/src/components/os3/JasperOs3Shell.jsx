@@ -21,6 +21,7 @@ import {
 } from './Os3StudioViews';
 import Os3SettingsView from './Os3SettingsView';
 import PermissionGateModal from './PermissionGateModal';
+import CoreControlPanel from './CoreControlPanel';
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -121,6 +122,23 @@ export default function JasperOs3Shell({
   const [pendingApproval, setPendingApproval] = useState(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [os3Feed, setOs3Feed] = useState([]);
+  const [corePanelOpen, setCorePanelOpen] = useState(false);
+  const [coreHealth, setCoreHealth] = useState(null);
+
+  useEffect(() => {
+    const syncCoreHealth = () => {
+      fetch(`${getApiBase()}/api/core/health`)
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (d?.success) setCoreHealth(d); })
+        .catch(() => {});
+    };
+    syncCoreHealth();
+    const onCoreEvent = (e) => {
+      if (e.detail?.type?.startsWith('CORE_')) syncCoreHealth();
+    };
+    window.addEventListener('jasper-core-event', onCoreEvent);
+    return () => window.removeEventListener('jasper-core-event', onCoreEvent);
+  }, []);
 
   const fetchOsTelemetry = useCallback(async () => {
     const base = getApiBase();
@@ -515,6 +533,20 @@ export default function JasperOs3Shell({
             </button>
 
             <button
+              onClick={() => setCorePanelOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-cyan-500/15 border border-white/[0.08] hover:border-cyan-500/35 text-slate-200 hover:text-cyan-200 text-xs font-medium cursor-pointer"
+              title="Open Unified JASPER CORE Monitor & Approvals"
+            >
+              <Cpu size={13} className="text-cyan-400" />
+              <span className="font-mono text-[10px]">{coreHealth?.runtimeMode || 'CORE'}</span>
+              {(coreHealth?.pendingApprovals || 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[9px] font-bold">
+                  {coreHealth.pendingApprovals}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={onOpenVoiceRoom}
               className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-medium cursor-pointer"
               title="Real-time audio conversation"
@@ -773,6 +805,12 @@ export default function JasperOs3Shell({
         isSubmitting={isConfirming}
         onApprove={(criticalVerified) => handleConfirmDecision('approve', criticalVerified)}
         onDeny={() => handleConfirmDecision('deny', false)}
+      />
+
+      {/* Sprint 01 Unified JASPER CORE Control Panel */}
+      <CoreControlPanel
+        open={corePanelOpen}
+        onClose={() => setCorePanelOpen(false)}
       />
     </div>
   );

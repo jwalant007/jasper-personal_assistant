@@ -338,6 +338,8 @@ export default function App() {
             setActiveEmergency(null);
           } else if (data.type === 'WA_QR_CODE' || data.type === 'WA_STATUS') {
             window.dispatchEvent(new CustomEvent('jasper-wa-event', { detail: data }));
+          } else if (typeof data.type === 'string' && data.type.startsWith('CORE_')) {
+            window.dispatchEvent(new CustomEvent('jasper-core-event', { detail: data }));
           }
         } catch (e) {}
       };

@@ -1341,6 +1341,18 @@ app.use('/api/surveillance', createSurveillanceRouter({
   agentEngine
 }));
 
+// Mount Sprint 01 Unified JASPER CORE Router (strictly behind AuthGuard & UserContext)
+const { createCoreRouter } = require('./core/coreRouter');
+app.use('/api/core', createCoreRouter({
+  agentEngine,
+  knowledgeEngine: require('./knowledgeEngine'),
+  surveillanceService: require('./surveillanceService'),
+  codeSandboxEngine,
+  broadcastFn: (data) => {
+    if (typeof broadcastToClients === 'function') broadcastToClients(data);
+  }
+}));
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------
