@@ -1357,6 +1357,10 @@ app.use('/api/sentinel', createSentinelRouter());
 const { createArgosRouter } = require('./argos/argosRouter');
 app.use('/api/argos', createArgosRouter());
 
+// Mount Sprint 06 Unified ECOSYSTEM & Hardware Router (strictly behind AuthGuard & verified req.auth)
+const { createEcosystemRouter } = require('./ecosystem/ecosystemRouter');
+app.use('/api/ecosystem', createEcosystemRouter());
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------

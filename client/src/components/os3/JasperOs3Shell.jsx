@@ -26,6 +26,7 @@ import IntelligenceHubPanel from './IntelligenceHubPanel';
 import AutomationCenter from '../automation/AutomationCenter';
 import SentinelCenter from '../sentinel/SentinelCenter';
 import ArgosAtlasCenter from '../argos/ArgosAtlasCenter';
+import EcosystemControlCenter from '../ecosystem/EcosystemControlCenter';
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -132,6 +133,7 @@ export default function JasperOs3Shell({
   const [autoPanelOpen, setAutoPanelOpen] = useState(false);
   const [sentinelPanelOpen, setSentinelPanelOpen] = useState(false);
   const [argosPanelOpen, setArgosPanelOpen] = useState(false);
+  const [ecoPanelOpen, setEcoPanelOpen] = useState(false);
   const [coreHealth, setCoreHealth] = useState(null);
 
   useEffect(() => {
@@ -664,6 +666,15 @@ export default function JasperOs3Shell({
             </button>
 
             <button
+              onClick={() => setEcoPanelOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-teal-500/15 border border-white/[0.08] hover:border-teal-500/35 text-slate-200 hover:text-teal-200 text-xs font-medium cursor-pointer"
+              title="Open JASPER Ecosystem Control Center (Android, Desktop, Smart TV, MQTT/IoT, Home Assistant & Wearables)"
+            >
+              <Plug size={13} className="text-teal-400" />
+              <span className="font-mono text-[10px]">ECO</span>
+            </button>
+
+            <button
               onClick={() => setArgosPanelOpen(true)}
               className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-amber-500/15 border border-white/[0.08] hover:border-amber-500/35 text-slate-200 hover:text-amber-200 text-xs font-medium cursor-pointer"
               title="Open ARGOS ATLAS Intelligence Engine (OSINT, Cases, Evidence, Graphs, GeoJSON & Watchlists)"
@@ -1006,6 +1017,12 @@ export default function JasperOs3Shell({
       <ArgosAtlasCenter
         open={argosPanelOpen}
         onClose={() => setArgosPanelOpen(false)}
+      />
+
+      {/* Sprint 06 Unified JASPER Ecosystem Control Center */}
+      <EcosystemControlCenter
+        open={ecoPanelOpen}
+        onClose={() => setEcoPanelOpen(false)}
       />
     </div>
   );

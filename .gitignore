@@ -71,6 +71,7 @@ server/data/intelligence_reports/
 server/data/sentinel_*.json
 server/data/sentinel_quarantine/
 server/data/argos_*.json
+server/data/ecosystem_*.json
 server/data/*.jsonl
 server/data/*.jsonl.*
 server/data/daily_password_state.json
