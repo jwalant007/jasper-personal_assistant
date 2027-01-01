@@ -23,6 +23,7 @@ import Os3SettingsView from './Os3SettingsView';
 import PermissionGateModal from './PermissionGateModal';
 import CoreControlPanel from './CoreControlPanel';
 import IntelligenceHubPanel from './IntelligenceHubPanel';
+import AutomationCenter from '../automation/AutomationCenter';
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -126,6 +127,7 @@ export default function JasperOs3Shell({
   const [os3Feed, setOs3Feed] = useState([]);
   const [corePanelOpen, setCorePanelOpen] = useState(false);
   const [intelPanelOpen, setIntelPanelOpen] = useState(false);
+  const [autoPanelOpen, setAutoPanelOpen] = useState(false);
   const [coreHealth, setCoreHealth] = useState(null);
 
   useEffect(() => {
@@ -658,6 +660,15 @@ export default function JasperOs3Shell({
             </button>
 
             <button
+              onClick={() => setAutoPanelOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-emerald-500/15 border border-white/[0.08] hover:border-emerald-500/35 text-slate-200 hover:text-emerald-200 text-xs font-medium cursor-pointer"
+              title="Open JASPER Automation Center (Desktop, Files, Browser, Apps, Terminal, Docs, Sheets & Schedules)"
+            >
+              <Terminal size={13} className="text-emerald-400" />
+              <span className="font-mono text-[10px]">AUTO</span>
+            </button>
+
+            <button
               onClick={() => setIntelPanelOpen(true)}
               className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-violet-500/15 border border-white/[0.08] hover:border-violet-500/35 text-slate-200 hover:text-violet-200 text-xs font-medium cursor-pointer"
               title="Open JASPER Intelligence Studio (Models, Memory, Voice, Multimodal & Research)"
@@ -955,6 +966,12 @@ export default function JasperOs3Shell({
         open={intelPanelOpen}
         onClose={() => setIntelPanelOpen(false)}
         onSubmitPrompt={(text) => handleOrchestrate(text, 'intelligence', [])}
+      />
+
+      {/* Sprint 03 Unified JASPER Automation Center */}
+      <AutomationCenter
+        open={autoPanelOpen}
+        onClose={() => setAutoPanelOpen(false)}
       />
     </div>
   );

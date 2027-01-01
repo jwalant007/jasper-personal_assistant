@@ -1343,6 +1343,12 @@ app.use('/api/intelligence', createIntelligenceRouter({
   intelligenceReportService
 }));
 
+// Mount Sprint 03 Unified AUTONOMOUS AUTOMATION Router (strictly behind AuthGuard & verified req.auth)
+const { createAutomationRouter } = require('./automation/automationRouter');
+const automationMonitor = require('./automation/taskMonitor');
+automationMonitor.recoverInterruptedTasks();
+app.use('/api/automation', createAutomationRouter());
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------

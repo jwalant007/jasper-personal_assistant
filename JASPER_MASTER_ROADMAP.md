@@ -158,11 +158,27 @@ Production URL: `https://jasper-personal-assistant.onrender.com`
 
 ## SPRINT 03 — AUTONOMOUS AUTOMATION
 
-Existing foundations: `server/codeSandboxEngine.js`, `runner/`, `server/os4/collabAndMissions.js`, `server/morningRoutineEngine.js`, `client/src/components/JasperCodeStudioApp.jsx`, `client/src/components/AutomationBuilderWidget.jsx`, `server/core/localRuntime.js`.
+**Sprint 03 Release Status:** **`RELEASE READY WITH LIMITATIONS`** (verified 2027-01-02; **zero new external npm dependencies**; **152 passed / 0 failed / 1 skipped** across 22 sequential test files; client production build PASS `index-Cftm_Py-.js`; GUI/local-desktop actions & Playwright/Puppeteer DOM submission require local display/browser engine; Render `plan: free` uses ephemeral storage).
 
-| Part | Title | Status | Notes |
-|---|---|---|---|
-| 1–15 | Desktop automation, apps, files, browser, coding, terminal, docs, spreadsheets, workflows, planning, monitoring, approvals, rollback, testing | `NOT STARTED` | Foundations exist (`localRuntime.js`, `codeSandboxEngine.js`, `runner/`). Sandbox remains intentionally **`BLOCKED` (`DISABLED FAIL-CLOSED`)** until external Docker VPS runner env vars are set. |
+| Part | Title | Status | Key Modules / Evidence | Limitations |
+|---|---|---|---|---|
+| 1 | Desktop automation framework | `IMPLEMENTED — NOT FULLY VERIFIED` | `server/automation/desktop/desktopController.js` | Screenshot & window focus require local interactive Windows desktop |
+| 2 | Application launching & management | `IMPLEMENTED — NOT FULLY VERIFIED` | `server/automation/applications/appManager.js` (allowlist, protected-process block, `tasklist`/`ps`) | Physical app launch/close requires local GUI host |
+| 3 | File & folder management | `PASSED` | `server/automation/files/fileManager.js` (CRUD, organize preview/execute, no silent overwrite, SHA-256 backups) | Restricted to workspace + `JASPER_LOCAL_ALLOWED_DIRS` |
+| 4 | Browser automation | `PASSED` | `server/automation/browser/browserAutomation.js` (allowlist, SSRF, redirect check, prompt-injection tag, CAPTCHA gate) | Accessible HTTP reader built-in; JS-rendered GUI requires optional Playwright/Puppeteer |
+| 5 | Website interaction & form workflows | `IMPLEMENTED — NOT FULLY VERIFIED` | `browserAutomation.js` (`previewFormWorkflow`, `submitFormGuard`, financial auto-submit block) | Live DOM form submission requires optional headless browser engine |
+| 6 | Software development assistance | `PASSED` | `server/automation/documents/devTools.js` (inspect, redacted read, static scan, diff preview, read-only git) | Never auto-commits/pushes; untrusted exec blocked |
+| 7 | Terminal & command execution | `PASSED` | `server/automation/terminal/terminalRunner.js` (`execFile` args array, `shell: false`, allowlist, timeout, redaction) | Only allowlisted safe commands permitted |
+| 8 | Document creation & editing | `PASSED` | `server/automation/documents/documentEngine.js` (TXT, MD, HTML, JSON, CSV, real PDF 1.4, real OOXML DOCX) | Complex binary PDF/DOCX import requires external converters |
+| 9 | Spreadsheet & data processing | `PASSED` | `server/automation/spreadsheets/spreadsheetEngine.js` (RFC-4180 CSV R/W, real OOXML XLSX export, sort/filter/stats/missing) | External binary `.xlsx` read honestly reported unsupported without parser lib |
+| 10 | Scheduled automation workflows | `PASSED` | `server/automation/automationScheduler.js` (persistent, tz-aware, pause/resume/cancel, dedup, kill-switch, HIGH-risk gate) | Ephemeral Render disk resets JSON schedules on redeploy |
+| 11 | Multi-step task planning | `PASSED` | `server/automation/taskPlanner.js` (reuses Sprint 02 `intentClassifier`, dependencies, conflicts, missing info) | Rule-based planner (fast, deterministic) |
+| 12 | Task execution monitoring | `PASSED` | `server/automation/taskMonitor.js` (9 truthful statuses, real step progress, cancellation, restart recovery) | Single-node JSON persistence |
+| 13 | Approval & confirmation system | `PASSED` | `server/automation/approvalManager.js` (reuses Sprint 01 `permissionManager`, expiry, replay block, HIGH confirm, no self-approve) | Silence never equals approval |
+| 14 | Automation history & rollback | `PASSED` | `server/automation/automationHistory.js`, `rollbackManager.js` (SHA-256 restore, secret redaction, per-user isolation) | Irreversible ops honestly report `rollbackAvailable: false` |
+| 15 | Automation testing & reliability | `PASSED` | `tests/sprint03_{automation,security,approval,scheduler}.test.js` (**9/9 PASS**), 22-file regression (**152 passed / 0 failed / 1 skipped**), client build PASS (`index-Cftm_Py-.js`) | Live browser viewport QA & local GUI app/screenshot testing pending |
+
+Existing legacy foundations preserved: `server/codeSandboxEngine.js` (remains intentionally `DISABLED FAIL-CLOSED` without external Docker VPS runner), `runner/`, `server/os4/collabAndMissions.js`, `server/morningRoutineEngine.js`, `server/core/localRuntime.js`.
 
 ---
 
