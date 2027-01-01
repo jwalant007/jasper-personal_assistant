@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   MessageSquare, Phone, PhoneOff, PhoneCall, Send, Sparkles, Shield, 
   Car, Briefcase, Moon, Bot, Zap, RefreshCw, CheckCircle2, AlertTriangle, 
@@ -132,31 +132,38 @@ export default function SocialAutoReplyWidget({ onClose, onLog }) {
     }
   };
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  const pollWaStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${getApiBase()}/api/social/wa-status`, {
+        headers: getAuthHeaders()
+      });
+      const data = await res.json();
+      if (!isMountedRef.current) return;
+      setWaWebStatus(data.status);
+      if (data.qr) setWaWebQr(data.qr);
+      if (data.qrDataUrl) setWaWebQrDataUrl(data.qrDataUrl);
+      if (data.status === 'ready' || data.liveState === 'CONNECTED' || data.liveState === 'OPEN') {
+        setWaWebQr(null);
+        setWaWebQrDataUrl(null);
+        setShowWaQrModal(false);
+        setWaWebStatus('ready');
+      } else if (data.status === 'loading') {
+        setWaWebStatus('loading');
+      } else if (data.status === 'authenticated') {
+        setWaWebStatus('authenticated');
+      }
+    } catch (e) {}
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Poll & Listen to WA Web status
   useEffect(() => {
     let isMounted = true;
-    const pollWaStatus = async () => {
-      try {
-        const res = await fetch(`${getApiBase()}/api/social/wa-status`, {
-          headers: getAuthHeaders()
-        });
-        const data = await res.json();
-        if (!isMounted) return;
-        setWaWebStatus(data.status);
-        if (data.qr) setWaWebQr(data.qr);
-        if (data.qrDataUrl) setWaWebQrDataUrl(data.qrDataUrl);
-        if (data.status === 'ready' || data.liveState === 'CONNECTED' || data.liveState === 'OPEN') {
-          setWaWebQr(null);
-          setWaWebQrDataUrl(null);
-          setShowWaQrModal(false);
-          setWaWebStatus('ready');
-        } else if (data.status === 'loading') {
-          setWaWebStatus('loading');
-        } else if (data.status === 'authenticated') {
-          setWaWebStatus('authenticated');
-        }
-      } catch(e) {}
-    };
 
     const handleWaEvent = (e) => {
       const data = e.detail;
@@ -193,7 +200,7 @@ export default function SocialAutoReplyWidget({ onClose, onLog }) {
       clearInterval(interval);
       window.removeEventListener('jasper-wa-event', handleWaEvent);
     };
-  }, [showWaQrModal, waWebStatus]);
+  }, [showWaQrModal, waWebStatus, pollWaStatus]);
 
   const handleWaWebDisconnect = async () => {
     try {
