@@ -62,6 +62,20 @@ const WeatherWidget = React.lazy(() => import('../WeatherWidget'));
 const CameraIntelligencePanel = React.lazy(() => import('./CameraIntelligencePanel'));
 
 export const AGENT_META = {
+  core: {
+    id: 'core',
+    name: 'CORE',
+    fullTitle: 'JASPER CORE',
+    tagline: 'Central Orchestration & Governance',
+    verbs: 'Classifies, delegates, guards and synthesizes',
+    accent: '#22D3EE',
+    accentClass: 'text-cyan-400',
+    bgClass: 'bg-cyan-500/10',
+    borderClass: 'border-cyan-500/30',
+    dotClass: 'bg-cyan-400',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+    icon: Cpu
+  },
   automation: {
     id: 'automation',
     name: 'Automation',
@@ -103,6 +117,20 @@ export const AGENT_META = {
     dotClass: 'bg-emerald-400',
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
     icon: Shield
+  },
+  argos_atlas: {
+    id: 'argos_atlas',
+    name: 'ARGOS ATLAS',
+    fullTitle: 'ARGOS ATLAS Intelligence',
+    tagline: 'Geospatial, Satellite & Public-Source Intelligence',
+    verbs: 'Maps, tracks, monitors and investigates',
+    accent: '#2DD4BF',
+    accentClass: 'text-teal-400',
+    bgClass: 'bg-teal-500/10',
+    borderClass: 'border-teal-500/30',
+    dotClass: 'bg-teal-400',
+    badgeClass: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
+    icon: Compass
   }
 };
 

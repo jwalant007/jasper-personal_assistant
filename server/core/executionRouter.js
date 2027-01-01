@@ -73,7 +73,8 @@ function routeExecution({ agentId, action, requiresLocalData = false } = {}) {
   const hostMode = getCurrentRuntimeMode();
   const bridge = getLocalBridgeStatus();
 
-  const needsLocal = requiresLocalData || isLocalOnlyAction(action) || agentId === 'automation';
+  const isHostReadableStatus = ['automation:code_studio_status', 'automation:device_status'].includes(action);
+  const needsLocal = !isHostReadableStatus && (requiresLocalData || isLocalOnlyAction(action) || agentId === 'automation');
   if (needsLocal) {
     if (hostMode === ENVIRONMENTS.LOCAL) {
       return {

@@ -1074,82 +1074,92 @@ app.get('/api/system/health', (req, res) => {
   });
 });
 
+// Shared Sprint 01 Central JASPER CORE Orchestrator singleton (used by /api/chat and /api/core)
+const { createCoreOrchestrator } = require('./core/orchestrator');
+const { createCoreRouter } = require('./core/coreRouter');
+const coreOrchestrator = createCoreOrchestrator({
+  agentEngine,
+  knowledgeEngine: require('./knowledgeEngine'),
+  surveillanceService: require('./surveillanceService'),
+  satelliteService,
+  osintService,
+  codeSandboxEngine,
+  tvController,
+  phoneController,
+  dbManager,
+  broadcastFn: (data) => {
+    if (typeof broadcastToClients === 'function') broadcastToClients(data);
+  }
+});
+
 app.post('/api/chat', async (req, res) => {
   try {
-    const { message, session_id = 'default', confirmation_token } = req.body;
-    if (!message || !message.trim()) {
+    const {
+      message,
+      session_id = 'default',
+      manual_agent = null,
+      execution_mode = 'sequential',
+      idempotency_key = null,
+      userKey = '',
+      timezone = null,
+      model = 'gemini-2.5-flash'
+    } = req.body || {};
+    if (!message || !String(message).trim()) {
       return res.status(400).json({ detail: 'Empty directive.' });
     }
 
-    const p = message.toLowerCase();
-    let assigned_agent = 'lifestyle';
-    let action = 'system:read_telemetry';
+    const result = await coreOrchestrator.submit({
+      message,
+      manualAgent: manual_agent,
+      executionMode: execution_mode,
+      idempotencyKey: idempotency_key,
+      ownerId: req.userId || 'owner',
+      requestContext: {
+        sessionId: session_id,
+        timezone: timezone || req.headers['x-timezone'] || 'Asia/Kolkata',
+        model,
+        userKey: typeof userKey === 'string' ? userKey : ''
+      }
+    });
 
-    if (p.includes('code') || p.includes('build') || p.includes('debug') || p.includes('program')) {
-      assigned_agent = 'automation';
-      action = 'code:execute_sandbox';
-    } else if (p.includes('device') || p.includes('tv') || p.includes('stb') || p.includes('restart')) {
-      assigned_agent = 'automation';
-      action = (p.includes('restart') || p.includes('shutdown')) ? 'system:shutdown' : 'device:send_command';
-    } else if (p.includes('security') || p.includes('audit') || p.includes('firewall') || p.includes('hack')) {
-      assigned_agent = 'security';
-      action = p.includes('hack') ? 'security:pen_test' : 'system:read_telemetry';
-    } else if (p.includes('osint') || p.includes('satellite') || p.includes('argos') || p.includes('atlas') || p.includes('map')) {
-      assigned_agent = 'security';
-      action = 'osint:search';
+    if (!result.ok) {
+      return res.status(result.statusCode || 400).json({ detail: result.error });
     }
 
-    // Level 2 / Level 3 Permission Gates
-    if ((action === 'code:execute_sandbox' || action === 'device:send_command' || action === 'system:shutdown' || action === 'security:pen_test') && !confirmation_token) {
-      const crypto = require('crypto');
-      const token = crypto.randomBytes(16).toString('hex');
-      return res.json({
-        plan_id: `plan_${Date.now()}`,
-        user_request: message,
-        primary_agent: assigned_agent,
-        status: 'awaiting_confirmation',
-        subtasks: [{
-          task_id: 'st_1',
-          description: `Action requires safety authorization: ${action}`,
-          assigned_agent,
-          action,
-          status: 'awaiting_confirmation',
-          confirmation_token: token
-        }],
-        final_response: `Action paused for safety: Action '${action}' requires user approval. Token: ${token}`
-      });
-    }
+    const task = result.task;
+    const isWaiting = task.status === 'WAITING_FOR_APPROVAL';
+    const mappedStatus = isWaiting
+      ? 'awaiting_confirmation'
+      : (task.status === 'COMPLETED' ? 'completed' : task.status.toLowerCase());
 
-    // Execute via agent reasoning engine
-    let agentResult;
-    try {
-      agentResult = await agentEngine.processQuery({
-        query: message,
-        model: 'gemini-2.5-flash',
-        userKey: req.body?.userKey || '',
-        timezone: req.body?.timezone || req.headers['x-timezone'] || 'Asia/Kolkata',
-        userId: req.userId || 'owner'
-      });
-    } catch (e) {
-      agentResult = { response: `[${assigned_agent.toUpperCase()}] Processed directive: ${message}` };
-    }
-
-    const responseText = agentResult.response || agentResult.text || `[${assigned_agent.toUpperCase()}] Directive executed successfully across system nodes.`;
-
-    res.json({
-      plan_id: `plan_${Date.now()}`,
-      user_request: message,
-      primary_agent: assigned_agent,
-      status: 'completed',
-      subtasks: [{
-        task_id: 'st_1',
-        description: `Operation executed by ${assigned_agent}`,
-        assigned_agent,
-        action,
-        status: 'completed',
-        result: responseText
-      }],
-      final_response: responseText
+    return res.json({
+      plan_id: task.taskId,
+      task_id: task.taskId,
+      request_id: task.requestId,
+      user_request: task.userRequest,
+      primary_agent: task.primaryAgent,
+      involved_agents: task.involvedAgents || [task.primaryAgent],
+      is_multi_agent: Boolean(task.isMultiAgent),
+      execution_environment: task.executionEnvironment,
+      risk_level: task.riskLevel,
+      status: mappedStatus,
+      task_status: task.status,
+      approval: result.approval || null,
+      handoff: task.handoff || null,
+      duration_ms: task.durationMs ?? null,
+      subtasks: (task.subtasks || []).map((st, idx) => ({
+        task_id: `${task.taskId}_st_${idx + 1}`,
+        description: `${st.agent}:${st.action} on ${st.targetResource}`,
+        assigned_agent: st.agent,
+        action: st.action,
+        environment: st.environment,
+        risk_level: st.riskLevel,
+        status: isWaiting ? 'awaiting_confirmation' : String(st.status || '').toLowerCase(),
+        confirmation_token: isWaiting ? (result.approval?.approvalId || null) : null,
+        error: st.error || null
+      })),
+      final_response: task.response || task.error || 'Directive processed.',
+      task
     });
   } catch (err) {
     res.status(500).json({ detail: err.message });
@@ -1341,12 +1351,14 @@ app.use('/api/surveillance', createSurveillanceRouter({
   agentEngine
 }));
 
-// Mount Sprint 01 Unified JASPER CORE Router (strictly behind AuthGuard & UserContext)
-const { createCoreRouter } = require('./core/coreRouter');
+// Mount Sprint 01 Unified JASPER CORE Router (shares central singleton, strictly behind AuthGuard & UserContext)
 app.use('/api/core', createCoreRouter({
+  orchestrator: coreOrchestrator,
   agentEngine,
   knowledgeEngine: require('./knowledgeEngine'),
   surveillanceService: require('./surveillanceService'),
+  satelliteService,
+  osintService,
   codeSandboxEngine,
   broadcastFn: (data) => {
     if (typeof broadcastToClients === 'function') broadcastToClients(data);

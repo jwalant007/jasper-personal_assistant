@@ -117,8 +117,9 @@ export default function JasperOs3Shell({
   const [briefing, setBriefing] = useState('');
   const [handoffPrompt, setHandoffPrompt] = useState('');
 
-  // Orchestration & Permission Gate State
-  const [isOrchestrating, setIsOrchestrating] = useState(false);
+  // Orchestration & Permission Gate State (supports multiple concurrent requests without mixing state)
+  const [inFlightCount, setInFlightCount] = useState(0);
+  const isOrchestrating = inFlightCount > 0;
   const [pendingApproval, setPendingApproval] = useState(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [os3Feed, setOs3Feed] = useState([]);
@@ -134,7 +135,26 @@ export default function JasperOs3Shell({
     };
     syncCoreHealth();
     const onCoreEvent = (e) => {
-      if (e.detail?.type?.startsWith('CORE_')) syncCoreHealth();
+      const evt = e.detail;
+      if (!evt?.type?.startsWith('CORE_')) return;
+      syncCoreHealth();
+      if (evt.type === 'CORE_TASK_UPDATED' && evt.task?.taskId) {
+        setOs3Feed(prev => prev.map(item =>
+          item.taskId === evt.task.taskId
+            ? {
+                ...item,
+                status: evt.task.status,
+                primaryAgent: evt.task.primaryAgent || item.primaryAgent,
+                involvedAgents: evt.task.involvedAgents || item.involvedAgents,
+                executionEnvironment: evt.task.executionEnvironment || item.executionEnvironment,
+                durationMs: evt.task.durationMs ?? item.durationMs,
+                isMultiAgent: Boolean(evt.task.isMultiAgent),
+                response: evt.task.response || evt.task.error || item.response,
+                handoff: evt.task.handoff || item.handoff
+              }
+            : item
+        ));
+      }
     };
     window.addEventListener('jasper-core-event', onCoreEvent);
     return () => window.removeEventListener('jasper-core-event', onCoreEvent);
@@ -209,128 +229,212 @@ export default function JasperOs3Shell({
     setMobileMenuOpen(false);
   }, []);
 
-  // Central JASPER CORE Orchestration Handler
+  // Central JASPER CORE Orchestration Handler (supports simultaneous independent requests)
   const handleOrchestrate = useCallback(async (message, manualAgent = null, attachments = []) => {
     const clean = (message || '').trim();
     if (!clean && (!attachments || attachments.length === 0)) return;
-    setIsOrchestrating(true);
+    const displayQuery = clean || `[Attached ${attachments.length} file(s)]`;
+    const clientReqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    // Create isolated feed entry immediately so concurrent requests never overwrite each other
+    setOs3Feed(prev => [{
+      id: clientReqId,
+      taskId: null,
+      query: displayQuery,
+      primaryAgent: manualAgent || 'core',
+      involvedAgents: [manualAgent || 'core'],
+      isMultiAgent: false,
+      status: 'EXECUTING',
+      executionEnvironment: null,
+      response: 'Routing through JASPER CORE...',
+      timestamp: nowTime
+    }, ...prev]);
+    setInFlightCount(c => c + 1);
+
+    const updateEntry = (patch) => {
+      setOs3Feed(prev => prev.map(item => (item.id === clientReqId ? { ...item, ...patch } : item)));
+    };
 
     try {
-      const res = await fetch(`${getApiBase()}/api/os3/orchestrate`, {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const res = await fetch(`${getApiBase()}/api/core/execute`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: clean || `[Attached ${attachments.length} file(s)]`,
-          manual_agent: manualAgent
+          message: displayQuery,
+          manualAgent: manualAgent || null,
+          idempotencyKey: clientReqId,
+          timezone: tz
         })
       });
 
-      // Handle auth requirement transparently by calling public /api/chat so ANY device gets real answers
+      // Unauthenticated remote device fallback routes through /api/chat (which ALSO uses central CORE)
       if (res.status === 401) {
         let answered = '';
+        let pubData = null;
         try {
           const pubRes = await fetch(`${getApiBase()}/api/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              message: clean,
-              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+              message: displayQuery,
+              manual_agent: manualAgent || null,
+              idempotency_key: clientReqId,
+              timezone: tz
             })
           });
           if (pubRes.ok) {
-            const pubData = await pubRes.json();
+            pubData = await pubRes.json();
             answered = (pubData.final_response || pubData.response || '').trim();
           }
         } catch (_) {}
 
         if (!answered && onFallbackCommand) {
-          await onFallbackCommand(clean, attachments);
+          await onFallbackCommand(displayQuery, attachments);
         }
 
-        setOs3Feed(prev => [{
-          id: `pub_${Date.now()}`,
-          query: clean,
-          primaryAgent: manualAgent || 'intelligence',
-          involvedAgents: [manualAgent || 'intelligence'],
-          isMultiAgent: false,
-          response: answered || 'Processed via local client intelligence gateway (enter your backend auth token in Settings to enable cloud OS 3.0 multi-agent persistence & permission logging).',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }, ...prev]);
+        updateEntry({
+          taskId: pubData?.task_id || null,
+          primaryAgent: pubData?.primary_agent || manualAgent || 'intelligence',
+          involvedAgents: pubData?.involved_agents || [pubData?.primary_agent || manualAgent || 'intelligence'],
+          isMultiAgent: Boolean(pubData?.is_multi_agent),
+          executionEnvironment: pubData?.execution_environment || null,
+          status: pubData?.task_status || 'COMPLETED',
+          durationMs: pubData?.duration_ms ?? null,
+          handoff: pubData?.handoff || null,
+          response: answered || 'Processed via local client intelligence gateway (enter your backend auth token in Settings to enable full CORE task persistence & approvals).'
+        });
         return;
       }
 
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || data.success === false) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
 
-      // Permission gate pause (Level 2/3/4)
-      if (data.status === 'awaiting_confirmation' || data.status === 'awaiting_critical_approval') {
-        setPendingApproval(data);
+      const task = data.task || {};
+
+      // Permission gate pause (MEDIUM / HIGH risk)
+      if (task.status === 'WAITING_FOR_APPROVAL' && data.approval) {
+        updateEntry({
+          taskId: task.taskId,
+          primaryAgent: task.primaryAgent || 'core',
+          involvedAgents: task.involvedAgents || [task.primaryAgent || 'core'],
+          isMultiAgent: Boolean(task.isMultiAgent),
+          executionEnvironment: task.executionEnvironment || null,
+          status: 'WAITING_FOR_APPROVAL',
+          response: task.response || 'Awaiting user permission review.'
+        });
+        setPendingApproval({
+          source: 'core',
+          approval_id: data.approval.approvalId,
+          task_id: task.taskId,
+          action: data.approval.proposedAction,
+          target_resource: data.approval.targetResource,
+          primary_agent: task.primaryAgent,
+          involved_agents: task.involvedAgents || [task.primaryAgent],
+          is_multi_agent: Boolean(task.isMultiAgent),
+          highest_level: data.approval.riskLevel === 'HIGH' ? 4 : 3,
+          requires_critical_verification: Boolean(data.approval.requiresStrongConfirm),
+          final_response: `${data.approval.description}\n\nReason: ${data.approval.reason}\nTarget: ${data.approval.targetResource} (${data.approval.executionEnvironment})`,
+          subtasks: (task.subtasks || []).map((st, idx) => ({
+            id: `${task.taskId}_${idx}`,
+            description: `${st.action} on ${st.targetResource}`,
+            agent: st.agent,
+            level: st.riskLevel === 'HIGH' ? 4 : (st.riskLevel === 'MEDIUM' ? 3 : 1)
+          }))
+        });
         fetchOsTelemetry();
         return;
       }
 
-      const entry = {
-        id: data.plan_id || `plan_${Date.now()}`,
-        query: clean,
-        primaryAgent: data.primary_agent || 'intelligence',
-        involvedAgents: data.involved_agents || [data.primary_agent || 'intelligence'],
-        isMultiAgent: Boolean(data.is_multi_agent),
-        response: data.final_response || 'Directive completed.',
-        handoff: data.handoff || null,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      };
+      updateEntry({
+        taskId: task.taskId || null,
+        primaryAgent: task.primaryAgent || manualAgent || 'intelligence',
+        involvedAgents: task.involvedAgents || [task.primaryAgent || 'intelligence'],
+        isMultiAgent: Boolean(task.isMultiAgent),
+        executionEnvironment: task.executionEnvironment || null,
+        status: task.status || 'COMPLETED',
+        durationMs: task.durationMs ?? null,
+        response: task.response || task.error || 'Directive completed.',
+        handoff: task.handoff || null
+      });
 
-      setOs3Feed(prev => [entry, ...prev]);
-
-      if (data.handoff?.prompt) {
-        setHandoffPrompt(data.handoff.prompt);
+      if (task.handoff?.prompt) {
+        setHandoffPrompt(task.handoff.prompt);
       }
 
       fetchOsTelemetry();
     } catch (err) {
-      // Graceful honest error + fallback for general chat queries
-      setOs3Feed(prev => [{
-        id: `err_${Date.now()}`,
-        query: clean,
-        primaryAgent: manualAgent || 'intelligence',
-        involvedAgents: [manualAgent || 'intelligence'],
-        isMultiAgent: false,
-        response: `JASPER CORE could not reach the orchestrator endpoint (${err.message}). Verify your backend connection or API key in Settings.`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }, ...prev]);
+      updateEntry({
+        status: 'FAILED',
+        primaryAgent: manualAgent || 'core',
+        involvedAgents: [manualAgent || 'core'],
+        response: `JASPER CORE could not complete this directive (${err.message}). Verify your backend connection or API key in Settings.`
+      });
     } finally {
-      setIsOrchestrating(false);
+      setInFlightCount(c => Math.max(0, c - 1));
     }
   }, [fetchOsTelemetry, onFallbackCommand]);
 
   const handleConfirmDecision = async (decision, criticalVerified = false) => {
-    if (!pendingApproval?.confirmation_token) return;
+    if (!pendingApproval) return;
     setIsConfirming(true);
     try {
-      const res = await fetch(`${getApiBase()}/api/os3/confirm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: pendingApproval.confirmation_token,
-          decision,
-          critical_verified: criticalVerified
-        })
-      });
-      const data = await res.json();
-      setOs3Feed(prev => [{
-        id: data.plan_id || `conf_${Date.now()}`,
-        query: pendingApproval.final_response?.slice(0, 60) || 'Permission decision',
-        primaryAgent: pendingApproval.primary_agent || 'sentinel',
-        involvedAgents: pendingApproval.involved_agents || ['sentinel'],
-        isMultiAgent: Boolean(pendingApproval.is_multi_agent),
-        response: data.final_response || data.error || 'Decision processed.',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }, ...prev]);
+      let data;
+      if (pendingApproval.source === 'core' && pendingApproval.approval_id) {
+        const res = await fetch(`${getApiBase()}/api/core/approvals/${encodeURIComponent(pendingApproval.approval_id)}/decision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            decision: decision === 'approve' ? 'approve' : 'reject',
+            confirmDestructive: Boolean(criticalVerified),
+            taskId: pendingApproval.task_id,
+            action: pendingApproval.action,
+            targetResource: pendingApproval.target_resource
+          })
+        });
+        data = await res.json();
+        const task = data.task;
+        if (task?.taskId) {
+          setOs3Feed(prev => prev.map(item =>
+            item.taskId === task.taskId
+              ? {
+                  ...item,
+                  status: task.status,
+                  executionEnvironment: task.executionEnvironment || item.executionEnvironment,
+                  durationMs: task.durationMs ?? item.durationMs,
+                  response: task.response || task.error || data.error || 'Decision processed.'
+                }
+              : item
+          ));
+        }
+      } else if (pendingApproval.confirmation_token) {
+        const res = await fetch(`${getApiBase()}/api/os3/confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token: pendingApproval.confirmation_token,
+            decision,
+            critical_verified: criticalVerified
+          })
+        });
+        data = await res.json();
+        setOs3Feed(prev => [{
+          id: data.plan_id || `conf_${Date.now()}`,
+          query: pendingApproval.final_response?.slice(0, 60) || 'Permission decision',
+          primaryAgent: pendingApproval.primary_agent || 'sentinel',
+          involvedAgents: pendingApproval.involved_agents || ['sentinel'],
+          isMultiAgent: Boolean(pendingApproval.is_multi_agent),
+          status: 'COMPLETED',
+          response: data.final_response || data.error || 'Decision processed.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }, ...prev]);
+      }
       setPendingApproval(null);
       fetchOsTelemetry();
-    } catch (err) {
+    } catch {
       setPendingApproval(null);
     } finally {
       setIsConfirming(false);

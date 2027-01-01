@@ -120,7 +120,7 @@ function getAgentById(id) {
 }
 
 function checkAgentsHealth(deps = {}) {
-  const { codeSandboxEngine, knowledgeEngine, surveillanceService } = deps;
+  const { codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService } = deps;
   const totalMem = os.totalmem();
   const freeMem = os.freemem();
   const ramPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
@@ -146,9 +146,11 @@ function checkAgentsHealth(deps = {}) {
       status = ramPct > 92 ? 'degraded' : 'online';
       detail = `Host RAM ${ramPct}% • Defensive monitoring active.`;
     } else if (agent.id === 'argos_atlas') {
-      detail = surveillanceService
-        ? 'OSINT, NASA GIBS & 5-country public camera discovery ready.'
-        : 'Satellite & OSINT module active.';
+      const parts = [];
+      if (satelliteService) parts.push('NASA GIBS/ISS');
+      if (osintService) parts.push('OSINT');
+      if (surveillanceService) parts.push('5-country public cameras');
+      detail = parts.length > 0 ? `${parts.join(', ')} ready.` : 'Satellite & OSINT module active.';
     } else if (agent.id === 'core') {
       detail = 'Unified Sprint 01 orchestrator & approval gate active.';
     }

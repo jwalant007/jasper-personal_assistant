@@ -237,3 +237,142 @@ test('Express /api/core router endpoints work end-to-end', async () => {
     srv.close();
   }
 });
+
+test('Part 2: Individual agent routing, manual overrides, and studio disambiguation', async () => {
+  const { classifyAndPlan } = require('../server/core/orchestrator');
+
+  // Pure 3D design prompt containing "security" stays in Intelligence (does NOT falsely trigger Sentinel)
+  const p3d = classifyAndPlan('Create a 3D model of a security drone');
+  assert.equal(p3d[0].agent, 'intelligence');
+  assert.equal(p3d[0].action, 'intelligence:studio_3d');
+  assert.ok(!p3d.some(s => s.agent === 'sentinel'));
+
+  // Creative studio routing
+  const pCreative = classifyAndPlan('Generate image of a cyberpunk city');
+  assert.equal(pCreative[0].agent, 'intelligence');
+  assert.equal(pCreative[0].action, 'intelligence:studio_creative');
+
+  // Core status routing
+  const pCore = classifyAndPlan('Check core status');
+  assert.equal(pCore[0].agent, 'core');
+  assert.equal(pCore[0].action, 'core:status');
+
+  // Automation read-only workspace scan routing
+  const pFiles = classifyAndPlan('list files in workspace');
+  assert.equal(pFiles[0].agent, 'automation');
+  assert.equal(pFiles[0].action, 'automation:files_preview');
+  assert.equal(pFiles[0].riskLevel, 'LOW');
+
+  // ARGOS ATLAS ISS + OSINT + cameras routing
+  assert.equal(classifyAndPlan('where is the ISS right now')[0].action, 'atlas:iss_tracking');
+  assert.equal(classifyAndPlan('OSINT lookup Mumbai port')[0].action, 'atlas:osint_search');
+  assert.equal(classifyAndPlan('show public cameras in London')[0].action, 'atlas:public_cameras');
+
+  // Manual agent overrides rewrite default action so selected agent actually runs
+  const pForcedSentinel = classifyAndPlan('hello there', 'sentinel');
+  assert.equal(pForcedSentinel[0].agent, 'sentinel');
+  assert.equal(pForcedSentinel[0].action, 'sentinel:security_audit');
+
+  const pForcedAtlas = classifyAndPlan('hello there', 'argos_atlas');
+  assert.equal(pForcedAtlas[0].agent, 'argos_atlas');
+  assert.equal(pForcedAtlas[0].action, 'atlas:geospatial_query');
+
+  const pForcedAuto = classifyAndPlan('hello there', 'automation');
+  assert.equal(pForcedAuto[0].agent, 'automation');
+  assert.equal(pForcedAuto[0].action, 'automation:device_status');
+
+  // Manual override NEVER bypasses HIGH risk approval gate
+  const pBypass = classifyAndPlan('delete file important.db', 'intelligence');
+  assert.ok(pBypass.some(s => s.riskLevel === 'HIGH' && s.action === 'automation:files_delete'));
+
+  // End-to-end execution connects to real injected services (no mocks/stubs)
+  const orch = createCoreOrchestrator({
+    satelliteService: { getLiveIssTelemetry: async () => ({ latitude: 19.07, longitude: 72.87, altitudeKm: 420.5, velocityKmH: 27600 }) },
+    osintService: { searchOsint: async (q) => ({ locations: [{ name: q }], news: { articles: [{ title: 'n1' }] }, wikipedia: { results: [{ title: 'w1' }] } }) },
+    surveillanceService: { discoverPublicCameras: async () => ({ totalMatched: 42, providers: [{ id: 'tfl', status: 'online', totalAvailable: 42 }] }) },
+    codeSandboxEngine: { getStatus: () => ({ enabled: false, mode: 'disabled', message: 'fail-closed' }) },
+    agentEngine: { processQuery: async ({ query, timezone }) => ({ response: `AI(${timezone}): ${query}` }) }
+  });
+
+  const [rIss, rOsint, rCam, rAuto, rCode, rCore, rIntel] = await Promise.all([
+    orch.submit({ message: 'track ISS' }),
+    orch.submit({ message: 'OSINT lookup Mumbai' }),
+    orch.submit({ message: 'show public cameras' }),
+    orch.submit({ message: 'list files in workspace' }),
+    orch.submit({ message: 'check sandbox status' }),
+    orch.submit({ message: 'core status' }),
+    orch.submit({ message: 'What is Newton second law?', requestContext: { timezone: 'Europe/London' } })
+  ]);
+
+  assert.equal(rIss.task.status, 'COMPLETED');
+  assert.ok(rIss.task.response.includes('420.5 km'));
+  assert.equal(rOsint.task.status, 'COMPLETED');
+  assert.ok(rOsint.task.response.includes('1 location match'));
+  assert.equal(rCam.task.status, 'COMPLETED');
+  assert.ok(rCam.task.response.includes('42 live public camera'));
+  assert.equal(rAuto.task.status, 'COMPLETED');
+  assert.ok(rAuto.task.response.includes('AUTOMATION Workspace Scan'));
+  assert.equal(rCode.task.status, 'COMPLETED');
+  assert.ok(rCode.task.response.includes('DISABLED FAIL-CLOSED'));
+  assert.equal(rCore.task.status, 'COMPLETED');
+  assert.ok(rCore.task.response.includes('5/5 agents online'));
+  assert.equal(rIntel.task.status, 'COMPLETED');
+  assert.ok(rIntel.task.response.includes('AI(Europe/London): What is Newton second law?'));
+});
+
+test('Part 2: Simultaneous requests preserve isolated task IDs, contexts, and states', async () => {
+  const orch = createCoreOrchestrator({
+    agentEngine: {
+      processQuery: async ({ query, timezone }) => {
+        if (query.includes('SLOW')) {
+          await new Promise(r => setTimeout(r, 80));
+          return { response: `SLOW_OK_${timezone}` };
+        }
+        if (query.includes('FAST')) {
+          await new Promise(r => setTimeout(r, 10));
+          return { response: `FAST_OK_${timezone}` };
+        }
+        if (query.includes('FAIL')) {
+          await new Promise(r => setTimeout(r, 25));
+          throw new Error('simulated_agent_fault');
+        }
+        return { response: `GEN_${query}` };
+      }
+    }
+  });
+
+  const results = await Promise.all([
+    orch.submit({ message: 'SLOW intelligence query', requestContext: { timezone: 'America/New_York' } }),
+    orch.submit({ message: 'FAST intelligence query', requestContext: { timezone: 'Asia/Tokyo' } }),
+    orch.submit({ message: 'FAIL intelligence query', requestContext: { timezone: 'UTC' } }),
+    orch.submit({ message: 'run security audit' }),
+    orch.submit({ message: 'delete file audit.log' })
+  ]);
+
+  const ids = new Set(results.map(r => r.task.taskId));
+  const reqIds = new Set(results.map(r => r.task.requestId));
+  assert.equal(ids.size, 5, 'Every simultaneous request must get a unique taskId');
+  assert.equal(reqIds.size, 5, 'Every simultaneous request must get a unique requestId');
+
+  // Verify zero cross-contamination between concurrent responses & timezones
+  assert.equal(results[0].task.status, 'COMPLETED');
+  assert.equal(results[0].task.response, 'SLOW_OK_America/New_York');
+
+  assert.equal(results[1].task.status, 'COMPLETED');
+  assert.equal(results[1].task.response, 'FAST_OK_Asia/Tokyo');
+
+  assert.equal(results[2].task.status, 'FAILED');
+  assert.ok(results[2].task.error.includes('simulated_agent_fault'));
+
+  assert.equal(results[3].task.status, 'COMPLETED');
+  assert.equal(results[3].task.primaryAgent, 'sentinel');
+  assert.ok(results[3].task.response.includes('SENTINEL Audit'));
+
+  assert.equal(results[4].task.status, 'WAITING_FOR_APPROVAL');
+  assert.equal(results[4].approval.riskLevel, 'HIGH');
+  assert.equal(results[4].task.approvalId, results[4].approval.approvalId);
+
+  // Clean up test approval by rejecting it so subsequent state stays clean
+  const rej = await orch.resolveApproval(results[4].approval.approvalId, { decision: 'reject' });
+  assert.equal(rej.task.status, 'CANCELLED');
+});

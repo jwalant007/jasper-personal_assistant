@@ -14,7 +14,7 @@ const { createCoreOrchestrator } = require('./orchestrator');
 
 function createCoreRouter(deps = {}) {
   const router = express.Router();
-  const orchestrator = createCoreOrchestrator(deps);
+  const orchestrator = deps.orchestrator || createCoreOrchestrator(deps);
 
   // Health & agent availability
   router.get('/health', (req, res) => {
@@ -34,13 +34,28 @@ function createCoreRouter(deps = {}) {
   // Unified CORE execution entrypoint
   router.post('/execute', async (req, res) => {
     try {
-      const { message, manualAgent = null, executionMode = 'sequential', idempotencyKey = null } = req.body || {};
+      const {
+        message,
+        manualAgent = null,
+        executionMode = 'sequential',
+        idempotencyKey = null,
+        sessionId = 'default',
+        timezone = null,
+        model = null,
+        userKey = ''
+      } = req.body || {};
       const result = await orchestrator.submit({
         message,
         manualAgent,
         executionMode,
         idempotencyKey,
-        ownerId: req.userId || 'jwalant'
+        ownerId: req.userId || 'jwalant',
+        requestContext: {
+          sessionId,
+          timezone: timezone || req.headers['x-timezone'] || 'Asia/Kolkata',
+          model: model || 'gemini-2.5-flash',
+          userKey: typeof userKey === 'string' ? userKey : ''
+        }
       });
       if (!result.ok) {
         return res.status(result.statusCode || 400).json({ success: false, error: result.error });

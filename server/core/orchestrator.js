@@ -15,7 +15,10 @@
  */
 'use strict';
 
+const fs = require('fs');
 const os = require('os');
+const path = require('path');
+const { WORKSPACE_ROOT, isSensitiveName, isSafeWorkspacePath } = require('../os4/storage');
 const {
   TASK_STATUSES,
   RISK_LEVELS,
@@ -31,6 +34,33 @@ const taskManager = require('./taskManager');
 const { logEvent } = require('./logger');
 
 const DEFAULT_TASK_TIMEOUT_MS = 25000;
+
+function safePreviewWorkspaceFiles(dir = WORKSPACE_ROOT) {
+  try {
+    if (!isSafeWorkspacePath(dir)) return { root: 'workspace', error: 'Access restricted to workspace.', totalEntries: 0 };
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    const safe = entries
+      .filter(e => !isSensitiveName(e.name))
+      .map(e => ({ name: e.name, type: e.isDirectory() ? 'dir' : 'file' }));
+    return {
+      root: path.basename(dir),
+      totalEntries: safe.length,
+      directories: safe.filter(e => e.type === 'dir').length,
+      files: safe.filter(e => e.type === 'file').length,
+      sample: safe.slice(0, 12)
+    };
+  } catch (err) {
+    return { root: 'workspace', error: err.message, totalEntries: 0 };
+  }
+}
+
+function defaultActionForManualAgent(agentId) {
+  if (agentId === 'sentinel') return { action: 'sentinel:security_audit', taskType: 'security_audit', targetResource: 'host_system' };
+  if (agentId === 'argos_atlas') return { action: 'atlas:geospatial_query', taskType: 'geospatial_intel', targetResource: 'argos_atlas' };
+  if (agentId === 'automation') return { action: 'automation:device_status', taskType: 'device_status', targetResource: 'device_ecosystem' };
+  if (agentId === 'core') return { action: 'core:status', taskType: 'core_status', targetResource: 'jasper_core' };
+  return { action: 'intelligence:query', taskType: 'general_query', targetResource: 'intelligence_engine' };
+}
 
 function withTimeout(promise, timeoutMs, label = 'agent_task') {
   return new Promise((resolve, reject) => {
@@ -52,6 +82,11 @@ function classifyAndPlan(message, manualAgent = null) {
 
   const subtasks = [];
 
+  // Detect pure creative / 3D design requests so prompts like "3D model of a security drone" stay in Intelligence
+  const wants3D = /\b(3d model|3d drone|blender|hologram|3d studio|mesh|gltf|glb|wireframe)\b/i.test(lower);
+  const wantsCreative = /\b(generate image|create image|draw |thumbnail|youtube video|video studio|text[- ]to[- ]video|text[- ]to[- ]image)\b/i.test(lower);
+  const isPureDesignPrompt = (wants3D || wantsCreative) && !/\b(check|audit|scan|monitor|inspect|report|verify|diagnose)\b/i.test(lower);
+
   // HIGH risk destructive/privileged checks first
   if (/\b(delete file|remove file|erase file|wipe folder|rm -rf)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:files_delete', taskType: 'file_delete', targetResource: text.slice(0, 120) });
@@ -62,7 +97,7 @@ function classifyAndPlan(message, manualAgent = null) {
   if (/\b(send email|send whatsapp|send message|text someone|dispatch sms)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:external_message', taskType: 'external_message', targetResource: text.slice(0, 120) });
   }
-  if (/\b(disable firewall|change security|modify security|reset permissions)\b/i.test(lower)) {
+  if (/\b(disable firewall|turn off firewall|change security|modify security|reset permissions)\b/i.test(lower)) {
     subtasks.push({ agent: 'sentinel', action: 'sentinel:security_settings_change', taskType: 'security_config', targetResource: 'security_policy' });
   }
   if (/\b(shutdown|restart pc|reboot|power off)\b/i.test(lower)) {
@@ -71,49 +106,86 @@ function classifyAndPlan(message, manualAgent = null) {
   if (/\b(upload private|transfer private data|export secrets)\b/i.test(lower)) {
     subtasks.push({ agent: 'core', action: 'core:private_data_upload', taskType: 'private_upload', targetResource: 'private_data' });
   }
+  if (/\b(transfer money|send money|buy stock|sell stock|buy crypto|execute trade)\b/i.test(lower)) {
+    subtasks.push({ agent: 'intelligence', action: 'intelligence:finance_transaction', taskType: 'finance_transaction', targetResource: 'financial_account' });
+  }
 
   // MEDIUM risk state-changing operations
   if (/\b(move file|create file|organi[sz]e downloads|sort downloads|clean downloads)\b/i.test(lower) && !subtasks.some(s => s.action === 'automation:files_delete')) {
     subtasks.push({ agent: 'automation', action: 'automation:files_organize', taskType: 'file_operation', targetResource: 'downloads_folder' });
   }
-  if (/\b(run script|execute script|execute code|run code)\b/i.test(lower)) {
+  if (/\b(run script|execute script|execute code|run code|compile code)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:script_run', taskType: 'script_execution', targetResource: 'sandbox_runner' });
   }
   if (/\b(change setting|update setting|open app|launch app)\b/i.test(lower)) {
     subtasks.push({ agent: 'automation', action: 'automation:app_control', taskType: 'app_control', targetResource: text.slice(0, 100) });
   }
+  if (/\b(run workflow|trigger workflow|start morning routine|automate )\b/i.test(lower)) {
+    subtasks.push({ agent: 'automation', action: 'automation:workflow_run', taskType: 'workflow_run', targetResource: 'workflow_engine' });
+  }
+
+  // LOW risk Automation read-only checks
+  if (/\b(list files|disk usage|workspace files|file explorer|storage check)\b/i.test(lower) && !subtasks.some(s => s.action === 'automation:files_organize' || s.action === 'automation:files_delete')) {
+    subtasks.push({ agent: 'automation', action: 'automation:files_preview', taskType: 'file_preview', targetResource: 'workspace' });
+  }
+  if (/\b(device status|paired devices|smart tv|jio stb|android status|connected devices)\b/i.test(lower) && !subtasks.some(s => s.action === 'automation:system_power')) {
+    subtasks.push({ agent: 'automation', action: 'automation:device_status', taskType: 'device_status', targetResource: 'device_ecosystem' });
+  }
+  if (/\b(code studio|sandbox status)\b/i.test(lower) && !subtasks.some(s => s.action === 'automation:script_run')) {
+    subtasks.push({ agent: 'automation', action: 'automation:code_studio_status', taskType: 'code_studio_status', targetResource: 'sandbox_runner' });
+  }
 
   // LOW risk Sentinel monitoring
-  if (/\b(security audit|check security|malware|threat|vulnerability|system health|network monitor|firewall status)\b/i.test(lower) && !subtasks.some(s => s.agent === 'sentinel')) {
+  if (!isPureDesignPrompt && /\b(security audit|check security|laptop security|malware|phishing|threat|vulnerability|system health|network monitor|firewall status|hardware health|port scan|breach)\b/i.test(lower) && !subtasks.some(s => s.agent === 'sentinel')) {
     subtasks.push({ agent: 'sentinel', action: 'sentinel:security_audit', taskType: 'security_audit', targetResource: 'host_system' });
   }
 
-  // LOW risk ARGOS ATLAS geospatial & public camera intel
-  if (/\b(argos|atlas|satellite|ndvi|geospatial|coordinates|gps|cctv|public camera|traffic cam|surveillance|osint)\b/i.test(lower)) {
-    const isCam = /\b(cctv|camera|traffic cam|surveillance)\b/i.test(lower);
+  // LOW risk ARGOS ATLAS geospatial, satellite, ISS, OSINT & public camera intel
+  if (/\b(argos|atlas|satellite|ndvi|geospatial|coordinates|gps|wildfire|cctv|public cameras?|traffic cams?|surveillance|osint|track iss|where is the iss|space station)\b/i.test(lower)) {
+    const isCam = /\b(cctv|cameras?|traffic cams?|surveillance)\b/i.test(lower);
+    const isIss = /\b(track iss|where is the iss|space station|\biss\b)\b/i.test(lower);
+    const isOsint = /\b(osint|recon|domain intel|ip intel)\b/i.test(lower) && !/\b(satellite|argos|atlas|map)\b/i.test(lower);
     subtasks.push({
       agent: 'argos_atlas',
-      action: isCam ? 'atlas:public_cameras' : 'atlas:geospatial_query',
-      taskType: isCam ? 'public_cameras' : 'geospatial_intel',
-      targetResource: isCam ? 'public_camera_network' : 'argos_atlas'
+      action: isCam ? 'atlas:public_cameras' : (isIss ? 'atlas:iss_tracking' : (isOsint ? 'atlas:osint_search' : 'atlas:geospatial_query')),
+      taskType: isCam ? 'public_cameras' : (isIss ? 'iss_tracking' : (isOsint ? 'osint_search' : 'geospatial_intel')),
+      targetResource: isCam ? 'public_camera_network' : (isIss ? 'iss_telemetry' : (isOsint ? 'osint_sources' : 'argos_atlas'))
     });
+  }
+
+  // Studio handoffs under Intelligence
+  if (wants3D) {
+    subtasks.push({ agent: 'intelligence', action: 'intelligence:studio_3d', taskType: 'studio_3d', targetResource: '3d_studio' });
+  }
+  if (wantsCreative) {
+    subtasks.push({ agent: 'intelligence', action: 'intelligence:studio_creative', taskType: 'studio_creative', targetResource: 'creative_studio' });
   }
 
   // Direct quick status questions handled by CORE
   if (subtasks.length === 0 && /\b(agent status|core status|system status|orchestrator status)\b/i.test(lower)) {
-    subtasks.push({ agent: 'core', action: 'sentinel:system_monitor', taskType: 'core_status', targetResource: 'jasper_core' });
+    subtasks.push({ agent: 'core', action: 'core:status', taskType: 'core_status', targetResource: 'jasper_core' });
   }
 
-  // Default: INTELLIGENCE conversational reasoning
+  // Default or explicit manual override
   if (subtasks.length === 0) {
-    subtasks.push({
-      agent: forced || 'intelligence',
-      action: 'intelligence:query',
-      taskType: 'general_query',
-      targetResource: 'intelligence_engine'
-    });
-  } else if (forced) {
-    subtasks[0].agent = forced;
+    if (forced) {
+      const def = defaultActionForManualAgent(forced);
+      subtasks.push({ agent: forced, ...def });
+    } else {
+      subtasks.push({
+        agent: 'intelligence',
+        action: 'intelligence:query',
+        taskType: 'general_query',
+        targetResource: 'intelligence_engine'
+      });
+    }
+  } else if (forced && !subtasks.some(s => s.agent === forced)) {
+    // Only prepend override if the primary detected action is LOW risk (never bypass MEDIUM/HIGH gates)
+    const primaryRisk = permissions.checkRequiresApproval(subtasks[0].action).riskLevel;
+    if (primaryRisk === RISK_LEVELS.LOW) {
+      const def = defaultActionForManualAgent(forced);
+      subtasks.unshift({ agent: forced, ...def });
+    }
   }
 
   return subtasks.map(st => {
@@ -136,7 +208,12 @@ function createCoreOrchestrator(deps = {}) {
     agentEngine,
     knowledgeEngine,
     surveillanceService,
+    satelliteService,
+    osintService,
     codeSandboxEngine,
+    tvController,
+    phoneController,
+    dbManager,
     broadcastFn = () => {}
   } = deps;
 
@@ -146,7 +223,7 @@ function createCoreOrchestrator(deps = {}) {
     } catch {}
   }
 
-  async function executeSubtask(subtask, envelope, timeoutMs = DEFAULT_TASK_TIMEOUT_MS) {
+  async function executeSubtask(subtask, envelope, timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {}) {
     const started = Date.now();
     const route = executionRouter.routeExecution({ agentId: subtask.agent, action: subtask.action });
 
@@ -165,22 +242,32 @@ function createCoreOrchestrator(deps = {}) {
 
     try {
       const work = (async () => {
-        if (subtask.agent === 'sentinel' && subtask.action === 'sentinel:security_audit') {
+        if (subtask.agent === 'sentinel' && (subtask.action === 'sentinel:security_audit' || subtask.action === 'sentinel:system_monitor')) {
           const totalMem = os.totalmem();
           const freeMem = os.freemem();
           const ramPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
           const sandbox = codeSandboxEngine?.getStatus?.() || { enabled: false, mode: 'disabled' };
+          const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
           return {
-            summary: `SENTINEL Audit: Host ${os.platform()}/${os.arch()} online • RAM ${ramPct}% • Posture ${ramPct > 90 ? 'ELEVATED' : 'SECURE'} • Code sandbox ${sandbox.enabled ? 'connected' : 'disabled fail-closed'}.`,
-            metrics: { platform: os.platform(), arch: os.arch(), ramUsedPct: ramPct, sandboxEnabled: Boolean(sandbox.enabled) }
+            summary: `SENTINEL Audit: Host ${os.platform()}/${os.arch()} online • CPU cores ${os.cpus().length} • RAM ${ramPct}% • Posture ${ramPct > 90 ? 'ELEVATED' : 'SECURE'} • Code sandbox ${sandbox.enabled ? 'connected' : 'disabled fail-closed'} • Pending approvals: ${pendingApr}.`,
+            metrics: {
+              platform: os.platform(),
+              arch: os.arch(),
+              cpuCores: os.cpus().length,
+              ramUsedPct: ramPct,
+              uptimeSec: Math.round(os.uptime()),
+              sandboxEnabled: Boolean(sandbox.enabled),
+              pendingApprovals: pendingApr
+            }
           };
         }
 
-        if (subtask.agent === 'core' && subtask.taskType === 'core_status') {
-          const health = checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService });
+        if (subtask.agent === 'core' && (subtask.taskType === 'core_status' || subtask.action === 'core:status')) {
+          const health = checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService });
           const onlineCount = health.filter(a => a.status === 'online').length;
+          const pendingApr = permissions.listApprovals({ status: 'PENDING' }).length;
           return {
-            summary: `JASPER CORE Operational (${executionRouter.getCurrentRuntimeMode()} runtime): ${onlineCount}/${health.length} agents online.`,
+            summary: `JASPER CORE Operational (${executionRouter.getCurrentRuntimeMode()} runtime): ${onlineCount}/${health.length} agents online • ${pendingApr} pending approval(s) • ${taskManager.listTasks({ limit: 250 }).length} tracked task(s).`,
             agents: health
           };
         }
@@ -191,21 +278,79 @@ function createCoreOrchestrator(deps = {}) {
             const providerSummary = (disc.providers || []).map(p => `${p.id}:${p.status}(${p.totalAvailable})`).join(', ');
             return {
               summary: `ARGOS ATLAS Camera Discovery: ${disc.totalMatched} live public camera(s) across global providers [${providerSummary}].`,
-              providers: disc.providers
+              providers: disc.providers,
+              handoff: { tab: 'sentinel', subview: 'cameras', label: 'Open Camera Intelligence' }
             };
           }
+          if (subtask.taskType === 'iss_tracking' && satelliteService?.getLiveIssTelemetry) {
+            const iss = await satelliteService.getLiveIssTelemetry();
+            if (iss && !iss.error) {
+              const lat = Number(iss.latitude ?? iss.lat ?? 0).toFixed(2);
+              const lon = Number(iss.longitude ?? iss.lon ?? 0).toFixed(2);
+              const alt = Number(iss.altitudeKm ?? iss.altitude ?? 0).toFixed(1);
+              const vel = Number(iss.velocityKmH ?? iss.velocity ?? 0).toFixed(0);
+              return {
+                summary: `ARGOS ATLAS ISS Telemetry: Lat ${lat}°, Lon ${lon}° • Altitude ${alt} km • Velocity ${vel} km/h (source: wheretheiss.at).`,
+                iss,
+                handoff: { tab: 'atlas', label: 'Track on ARGOS ATLAS' }
+              };
+            }
+          }
+          if (subtask.taskType === 'osint_search' && osintService?.searchOsint) {
+            const cleanedQuery = envelope.userRequest.replace(/\b(osint|recon|search|find|lookup)\b/gi, '').trim() || envelope.userRequest;
+            const osintRes = await osintService.searchOsint(cleanedQuery);
+            const geoCount = Array.isArray(osintRes?.locations) ? osintRes.locations.length : 0;
+            const newsCount = Array.isArray(osintRes?.news?.articles) ? osintRes.news.articles.length : 0;
+            const wikiCount = Array.isArray(osintRes?.wikipedia?.results) ? osintRes.wikipedia.results.length : 0;
+            return {
+              summary: `ARGOS ATLAS OSINT Search ("${cleanedQuery}"): Found ${geoCount} location match(es), ${newsCount} public news item(s), and ${wikiCount} Wikipedia reference(s).`,
+              osint: { geoCount, newsCount, wikiCount },
+              handoff: { tab: 'atlas', label: 'Open ARGOS ATLAS' }
+            };
+          }
+          const layerCount = satelliteService?.NASA_GIBS_LAYERS ? Object.keys(satelliteService.NASA_GIBS_LAYERS).length : 0;
           return {
-            summary: `ARGOS ATLAS Ready for geospatial & satellite intelligence request: "${envelope.userRequest}". Open ARGOS ATLAS workspace for live maps, NASA GIBS overlays, and public cameras.`,
+            summary: `ARGOS ATLAS Ready (${layerCount || 'NASA GIBS'} public satellite layer(s), OpenStreetMap/Overpass & global public cameras accessible) for: "${envelope.userRequest}".`,
             handoff: { tab: 'atlas', label: 'Open ARGOS ATLAS' }
           };
         }
 
         if (subtask.agent === 'automation') {
+          if (subtask.action === 'automation:files_preview') {
+            const preview = safePreviewWorkspaceFiles();
+            return {
+              summary: `AUTOMATION Workspace Scan (Read-Only): ${preview.directories ?? 0} directories and ${preview.files ?? 0} files inside "${preview.root}" (sensitive files excluded).`,
+              data: preview
+            };
+          }
+          if (subtask.action === 'automation:code_studio_status') {
+            const sb = codeSandboxEngine?.getStatus?.() || { enabled: false, mode: 'disabled', message: 'No isolated sandbox runner connected.' };
+            return {
+              summary: `AUTOMATION Code Studio: Sandbox mode "${sb.mode}" (${sb.enabled ? 'RUNNER CONNECTED' : 'DISABLED FAIL-CLOSED'}). ${sb.message || ''}`.trim(),
+              data: sb,
+              handoff: { tab: 'automation', subview: 'codeStudio', label: 'Open Code Studio' }
+            };
+          }
+          if (subtask.action === 'automation:device_status') {
+            const tvConnected = Boolean(tvController?.isConnected?.() || tvController?.getStatus?.()?.connected);
+            const phoneConnected = Boolean(phoneController?.isConnected?.() || phoneController?.getStatus?.()?.connected);
+            return {
+              summary: `AUTOMATION Device Ecosystem (${executionRouter.getCurrentRuntimeMode()}): Host ${os.platform()}/${os.arch()} online • Smart TV ${tvConnected ? 'connected' : 'not paired'} • Android ADB ${phoneConnected ? 'connected' : 'not paired'}.`,
+              devices: { host: `${os.platform()}/${os.arch()}`, tvConnected, phoneConnected },
+              handoff: { tab: 'devices', label: 'Open Device Manager' }
+            };
+          }
           if (subtask.action === 'automation:script_run') {
             const sb = codeSandboxEngine?.getStatus?.() || { enabled: false, message: 'No isolated sandbox runner connected.' };
             if (!sb.enabled) {
               return { summary: `Script execution blocked fail-closed: ${sb.message}`, sandboxEnabled: false };
             }
+          }
+          if (subtask.action === 'automation:workflow_run') {
+            return {
+              summary: `AUTOMATION Workflow Request accepted (${route.environment}). Review triggers and steps inside Workflow Builder.`,
+              handoff: { tab: 'workflows', label: 'Open Workflow Builder' }
+            };
           }
           return {
             summary: `AUTOMATION accepted "${subtask.action}" on target "${subtask.targetResource}" (${route.environment}). ${route.viaLocalBridge ? 'Queued for connected local bridge.' : 'Executed safely.'}`,
@@ -214,18 +359,38 @@ function createCoreOrchestrator(deps = {}) {
           };
         }
 
-        // Default: INTELLIGENCE agent via agentEngine / knowledgeEngine
+        if (subtask.agent === 'intelligence' && subtask.action === 'intelligence:studio_3d') {
+          return {
+            summary: `INTELLIGENCE routed your 3D design brief to 3D Studio. Interactive Three.js hologram viewport is ready; Blender export requires Blender on your desktop host.`,
+            handoff: { tab: 'studio3d', prompt: envelope.userRequest, label: 'Open 3D Studio' }
+          };
+        }
+
+        if (subtask.agent === 'intelligence' && subtask.action === 'intelligence:studio_creative') {
+          return {
+            summary: `INTELLIGENCE routed your creative brief to Creative Studio. External image/video generation uses configured provider API keys.`,
+            handoff: { tab: 'creative', prompt: envelope.userRequest, label: 'Open Creative Studio' }
+          };
+        }
+
+        // Default: INTELLIGENCE agent via real agentEngine / knowledgeEngine with per-request context
         if (agentEngine?.processQuery) {
           const res = await agentEngine.processQuery({
             query: envelope.userRequest,
-            model: 'gemini-2.5-flash',
+            model: requestContext.model || 'gemini-2.5-flash',
+            userKey: requestContext.userKey || '',
+            timezone: requestContext.timezone || 'Asia/Kolkata',
+            sessionId: requestContext.sessionId || 'default',
             userId: envelope.ownerId || 'jwalant'
           });
           const text = (res?.response || res?.text || '').trim();
           if (text) return { summary: text, source: 'agentEngine' };
         }
         if (knowledgeEngine?.resolveUniversalQuery) {
-          const text = await knowledgeEngine.resolveUniversalQuery(envelope.userRequest, { userName: envelope.ownerId || 'Sir' });
+          const text = await knowledgeEngine.resolveUniversalQuery(envelope.userRequest, {
+            userName: envelope.ownerId || 'Sir',
+            timezone: requestContext.timezone || 'Asia/Kolkata'
+          });
           return { summary: text || 'No answer available.', source: 'knowledgeEngine' };
         }
         return { summary: 'Intelligence engine is unavailable in this runtime.', source: 'unavailable' };
@@ -267,6 +432,7 @@ function createCoreOrchestrator(deps = {}) {
     executionMode = 'sequential',
     idempotencyKey = null,
     ownerId = 'jwalant',
+    requestContext = {},
     timeoutMs = DEFAULT_TASK_TIMEOUT_MS
   } = {}) {
     const clean = String(message || '').trim();
@@ -318,6 +484,7 @@ function createCoreOrchestrator(deps = {}) {
       status: TASK_STATUSES.ANALYSING,
       progress: 20,
       involvedAgents,
+      isMultiAgent: involvedAgents.length > 1,
       subtasks: plan.map(p => ({
         agent: p.agent,
         action: p.action,
@@ -356,10 +523,10 @@ function createCoreOrchestrator(deps = {}) {
     }
 
     // LOW risk → execute immediately (sequential or safe parallel)
-    return runPlannedTask(task, envelope, plan, { executionMode, timeoutMs });
+    return runPlannedTask(task, envelope, plan, { executionMode, timeoutMs, requestContext });
   }
 
-  async function runPlannedTask(task, envelope, plan, { executionMode = 'sequential', timeoutMs = DEFAULT_TASK_TIMEOUT_MS } = {}) {
+  async function runPlannedTask(task, envelope, plan, { executionMode = 'sequential', timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {} } = {}) {
     const startedAll = Date.now();
     const controller = new AbortController();
     taskManager.registerAbortController(task.taskId, controller);
@@ -372,11 +539,11 @@ function createCoreOrchestrator(deps = {}) {
 
     try {
       if (safeParallel) {
-        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs)));
+        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext)));
       } else {
         for (const step of plan) {
           if (controller.signal.aborted) break;
-          const r = await executeSubtask(step, envelope, timeoutMs);
+          const r = await executeSubtask(step, envelope, timeoutMs, requestContext);
           responses.push(r);
         }
       }
@@ -392,6 +559,7 @@ function createCoreOrchestrator(deps = {}) {
 
     const anyFailed = responses.some(r => r.status === TASK_STATUSES.FAILED);
     const allFailed = responses.length > 0 && responses.every(r => r.status === TASK_STATUSES.FAILED);
+    const handoff = responses.map(r => r.result?.handoff).find(Boolean) || null;
     const synthesized = responses.length === 1
       ? (responses[0].result?.summary || responses[0].error?.message || 'Completed.')
       : responses.map(r => `**[${r.agentId.toUpperCase()} · ${r.environment}]**\n${r.result?.summary || r.error?.message || 'Completed.'}`).join('\n\n');
@@ -402,6 +570,7 @@ function createCoreOrchestrator(deps = {}) {
       progress: 100,
       durationMs: Date.now() - startedAll,
       response: synthesized,
+      handoff,
       error: anyFailed ? responses.filter(r => r.error).map(r => r.error.message).join(' | ') : null,
       subtasks: responses.map((r, i) => ({
         agent: r.agentId,
@@ -519,7 +688,7 @@ function createCoreOrchestrator(deps = {}) {
       status: 'OPERATIONAL',
       runtimeMode: executionRouter.getCurrentRuntimeMode(),
       localBridge: executionRouter.getLocalBridgeStatus(),
-      agents: checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService }),
+      agents: checkAgentsHealth({ codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService }),
       pendingApprovals: permissions.listApprovals({ status: 'PENDING' }).length,
       totalTasks: taskManager.listTasks({ limit: 250 }).length,
       timestamp: new Date().toISOString()

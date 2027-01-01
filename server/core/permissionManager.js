@@ -26,18 +26,25 @@ const APPROVAL_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 const ACTION_RISK_MAP = {
   // LOW RISK (auto-execute)
+  'core:status': RISK_LEVELS.LOW,
   'intelligence:query': RISK_LEVELS.LOW,
   'intelligence:research': RISK_LEVELS.LOW,
   'intelligence:analyze': RISK_LEVELS.LOW,
+  'intelligence:studio_3d': RISK_LEVELS.LOW,
+  'intelligence:studio_creative': RISK_LEVELS.LOW,
+  'intelligence:briefing': RISK_LEVELS.LOW,
   'sentinel:security_audit': RISK_LEVELS.LOW,
   'sentinel:system_monitor': RISK_LEVELS.LOW,
   'sentinel:report': RISK_LEVELS.LOW,
   'atlas:geospatial_query': RISK_LEVELS.LOW,
   'atlas:satellite_view': RISK_LEVELS.LOW,
   'atlas:public_cameras': RISK_LEVELS.LOW,
+  'atlas:iss_tracking': RISK_LEVELS.LOW,
+  'atlas:osint_search': RISK_LEVELS.LOW,
   'automation:files_list': RISK_LEVELS.LOW,
   'automation:files_preview': RISK_LEVELS.LOW,
   'automation:device_status': RISK_LEVELS.LOW,
+  'automation:code_studio_status': RISK_LEVELS.LOW,
 
   // MEDIUM RISK (explicit approval required)
   'automation:files_move': RISK_LEVELS.MEDIUM,

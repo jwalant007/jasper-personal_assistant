@@ -200,7 +200,7 @@ export default function Os3HomeView({
                 <div key={item.id} className="rounded-xl bg-black/40 border border-white/[0.07] p-3.5 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className="text-slate-200 font-medium break-words">You: {item.query}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center flex-wrap gap-1.5 shrink-0">
                       {(item.involvedAgents || [item.primaryAgent || 'intelligence']).map(ag => {
                         const meta = AGENT_META[ag];
                         return meta ? (
@@ -212,6 +212,31 @@ export default function Os3HomeView({
                       {item.isMultiAgent && (
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                           MULTI-AGENT
+                        </span>
+                      )}
+                      {item.executionEnvironment && (
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                          item.executionEnvironment === 'LOCAL'
+                            ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                            : 'bg-sky-500/10 text-sky-300 border-sky-500/25'
+                        }`}>
+                          {item.executionEnvironment}
+                        </span>
+                      )}
+                      {item.status && item.status !== 'COMPLETED' && (
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                          item.status === 'FAILED' || item.status === 'CANCELLED'
+                            ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                            : item.status === 'WAITING_FOR_APPROVAL'
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                        }`}>
+                          {item.status}
+                        </span>
+                      )}
+                      {item.taskId && (
+                        <span className="text-[10px] font-mono text-slate-500" title={item.taskId}>
+                          {item.taskId.slice(-6)}
                         </span>
                       )}
                       {item.timestamp && (
@@ -251,7 +276,8 @@ export default function Os3HomeView({
                 { id: 'auto', label: 'Auto (CORE)' },
                 { id: 'automation', label: 'Automation' },
                 { id: 'intelligence', label: 'Intelligence' },
-                { id: 'sentinel', label: 'Sentinel' }
+                { id: 'sentinel', label: 'Sentinel' },
+                { id: 'argos_atlas', label: 'ARGOS' }
               ].map(opt => (
                 <button
                   key={opt.id}
@@ -306,10 +332,9 @@ export default function Os3HomeView({
                 </button>
                 <button
                   type="submit"
-                  disabled={isOrchestrating}
-                  className="px-3 sm:px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50 min-h-[40px]"
+                  className="px-3 sm:px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#05080F] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 min-h-[40px]"
                 >
-                  <Send size={13} /> <span className="hidden sm:inline">{isOrchestrating ? 'Routing...' : 'Run'}</span>
+                  <Send size={13} /> <span className="hidden sm:inline">{isOrchestrating ? 'Send +' : 'Run'}</span>
                 </button>
               </div>
 
