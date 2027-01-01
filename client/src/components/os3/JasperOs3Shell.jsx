@@ -348,17 +348,20 @@ export default function JasperOs3Shell({
           task_id: task.taskId,
           action: data.approval.proposedAction,
           target_resource: data.approval.targetResource,
+          risk_level: data.approval.riskLevel,
+          execution_environment: data.approval.executionEnvironment,
+          required_permissions: data.approval.requiredPermissions || [],
           primary_agent: task.primaryAgent,
           involved_agents: task.involvedAgents || [task.primaryAgent],
           is_multi_agent: Boolean(task.isMultiAgent),
-          highest_level: data.approval.riskLevel === 'HIGH' ? 4 : 3,
+          highest_level: (data.approval.riskLevel === 'HIGH' || data.approval.riskLevel === 'CRITICAL') ? 4 : 3,
           requires_critical_verification: Boolean(data.approval.requiresStrongConfirm),
-          final_response: `${data.approval.description}\n\nReason: ${data.approval.reason}\nTarget: ${data.approval.targetResource} (${data.approval.executionEnvironment})`,
+          final_response: `${data.approval.description}\n\nReason: ${data.approval.reason}`,
           subtasks: (task.subtasks || []).map((st, idx) => ({
             id: `${task.taskId}_${idx}`,
             description: `${st.action} on ${st.targetResource}`,
             agent: st.agent,
-            level: st.riskLevel === 'HIGH' ? 4 : (st.riskLevel === 'MEDIUM' ? 3 : 1)
+            level: (st.riskLevel === 'HIGH' || st.riskLevel === 'CRITICAL') ? 4 : (st.riskLevel === 'MEDIUM' ? 3 : 1)
           }))
         });
         fetchOsTelemetry();
@@ -404,7 +407,7 @@ export default function JasperOs3Shell({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            decision: decision === 'approve' ? 'approve' : 'reject',
+            decision: decision === 'approve' ? 'approve' : (decision === 'cancel' ? 'cancel' : 'reject'),
             confirmDestructive: Boolean(criticalVerified),
             taskId: pendingApproval.task_id,
             action: pendingApproval.action,
@@ -924,7 +927,8 @@ export default function JasperOs3Shell({
         approval={pendingApproval}
         isSubmitting={isConfirming}
         onApprove={(criticalVerified) => handleConfirmDecision('approve', criticalVerified)}
-        onDeny={() => handleConfirmDecision('deny', false)}
+        onDeny={() => handleConfirmDecision('reject', false)}
+        onCancel={() => handleConfirmDecision('cancel', false)}
       />
 
       {/* Sprint 01 Unified JASPER CORE Control Panel */}

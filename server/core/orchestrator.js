@@ -36,6 +36,9 @@ const { getAgentById, checkAgentsHealth } = require('./agentRegistry');
 const { createCommunicationManager, ERROR_CODES } = require('./communicationManager');
 const { createLocalRuntime } = require('./localRuntime');
 const { createCloudRuntime } = require('./cloudRuntime');
+const { createTaskQueue } = require('./taskQueue');
+const { createHealthMonitor } = require('./healthMonitor');
+const agentRegistry = require('./agentRegistry');
 const permissions = require('./permissionManager');
 const executionRouter = require('./executionRouter');
 const taskManager = require('./taskManager');
@@ -95,7 +98,17 @@ function classifyAndPlan(message, manualAgent = null) {
   const wantsCreative = /\b(generate image|create image|draw |thumbnail|youtube video|video studio|text[- ]to[- ]video|text[- ]to[- ]image)\b/i.test(lower);
   const isPureDesignPrompt = (wants3D || wantsCreative) && !/\b(check|audit|scan|monitor|inspect|report|verify|diagnose)\b/i.test(lower);
 
-  // HIGH risk destructive/privileged checks first
+  // CRITICAL risk security-policy, credential, and destructive system-wide checks first
+  if (/\b(disable security|disable protections|turn off defender|disable antivirus|modify security policy)\b/i.test(lower)) {
+    subtasks.push({ agent: 'sentinel', action: 'sentinel:disable_protections', taskType: 'security_config', targetResource: 'security_protections' });
+  }
+  if (/\b(change password|reset password|change credentials|rotate api key|modify auth)\b/i.test(lower)) {
+    subtasks.push({ agent: 'core', action: 'core:credentials_change', taskType: 'credentials_change', targetResource: 'auth_credentials' });
+  }
+  if (/\b(format drive|wipe system|destroy system|factory reset system)\b/i.test(lower)) {
+    subtasks.push({ agent: 'core', action: 'core:destructive_system_op', taskType: 'destructive_system', targetResource: 'host_system' });
+  }
+  // HIGH risk destructive/privileged checks
   if (/\b(upload private|transfer private data|export secrets)\b/i.test(lower) || (/\b(private|confidential|local)\b/i.test(lower) && /\b(document|file|pdf|doc|note)\b/i.test(lower) && /\b(summari[sz]e|analy[sz]e|explain|review|external ai|cloud|gemini|openai|gpt)\b/i.test(lower))) {
     subtasks.push({ agent: 'core', action: 'core:private_data_upload', taskType: 'private_upload', targetResource: 'private_local_document' });
   }
@@ -256,6 +269,27 @@ function createCoreOrchestrator(deps = {}) {
   const commManager = createCommunicationManager({
     registryDeps: { codeSandboxEngine, knowledgeEngine, surveillanceService, satelliteService, osintService },
     broadcastFn
+  });
+
+  const taskQueue = createTaskQueue({
+    maxConcurrent: 4,
+    onUpdate: ({ type: queueEvent, ...rest }) => emit('CORE_QUEUE_UPDATED', { queueEvent, ...rest })
+  });
+
+  const healthMonitor = createHealthMonitor({
+    localRuntime,
+    cloudRuntime,
+    taskManager,
+    taskQueue,
+    agentRegistry,
+    codeSandboxEngine,
+    knowledgeEngine,
+    surveillanceService,
+    satelliteService,
+    osintService,
+    dbManager,
+    getWsClientCount: deps.getWsClientCount || null,
+    databaseProbeFn: deps.databaseProbeFn || null
   });
 
   // Register real handlers for all 5 approved agents (no mocks, strictly CORE-authorized)
@@ -696,9 +730,12 @@ function createCoreOrchestrator(deps = {}) {
     const taskId = makeUuid();
     const plan = classifyAndPlan(clean, manualAgent);
     const primary = plan[0];
-    const highestRisk = plan.some(p => p.riskLevel === RISK_LEVELS.HIGH)
-      ? RISK_LEVELS.HIGH
-      : (plan.some(p => p.riskLevel === RISK_LEVELS.MEDIUM) ? RISK_LEVELS.MEDIUM : RISK_LEVELS.LOW);
+    const riskRank = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+    const highestRisk = plan.reduce(
+      (best, p) => ((riskRank[p.riskLevel] || 1) > (riskRank[best] || 1) ? p.riskLevel : best),
+      RISK_LEVELS.LOW
+    );
+    const anyRequiresApproval = plan.some(p => p.requiresApproval);
     const involvedAgents = [...new Set(plan.map(p => p.agent))];
 
     const envelope = createTaskEnvelope({
@@ -740,9 +777,9 @@ function createCoreOrchestrator(deps = {}) {
     });
     emit('CORE_TASK_UPDATED', { task });
 
-    // Gate MEDIUM and HIGH risk operations behind persistent task-bound approval
-    if (highestRisk === RISK_LEVELS.MEDIUM || highestRisk === RISK_LEVELS.HIGH) {
-      const gatedStep = plan.find(p => p.riskLevel === highestRisk) || primary;
+    // Gate actions requiring approval according to central Permission Manager (CRITICAL always pauses)
+    if (anyRequiresApproval || highestRisk === RISK_LEVELS.CRITICAL) {
+      const gatedStep = plan.find(p => p.riskLevel === highestRisk && (p.requiresApproval || highestRisk === RISK_LEVELS.CRITICAL)) || plan.find(p => p.requiresApproval) || primary;
       const approval = permissions.createApprovalRequest({
         taskId,
         requestId,
@@ -751,7 +788,8 @@ function createCoreOrchestrator(deps = {}) {
         targetResource: gatedStep.targetResource,
         description: `Execute "${gatedStep.action}" requested for: "${clean.slice(0, 140)}"`,
         reason: gatedStep.approvalReason,
-        riskLevel: highestRisk,
+        riskLevel: gatedStep.riskLevel,
+        requiredPermissions: getAgentById(gatedStep.agent)?.requiredPermissions || [],
         ownerId,
         executionEnvironment: gatedStep.environment
       });
@@ -759,7 +797,7 @@ function createCoreOrchestrator(deps = {}) {
         status: TASK_STATUSES.WAITING_FOR_APPROVAL,
         progress: 35,
         approvalId: approval.approvalId,
-        response: `Approval required (${highestRisk} risk): ${gatedStep.action} on "${gatedStep.targetResource}" via ${gatedStep.agent.toUpperCase()} (${gatedStep.environment}).`
+        response: `Approval required (${gatedStep.riskLevel} risk): ${gatedStep.action} on "${gatedStep.targetResource}" via ${gatedStep.agent.toUpperCase()} (${gatedStep.environment}).`
       });
       emit('CORE_APPROVAL_REQUIRED', { approval, task });
       emit('CORE_TASK_UPDATED', { task });
@@ -771,78 +809,106 @@ function createCoreOrchestrator(deps = {}) {
   }
 
   async function runPlannedTask(task, envelope, plan, { executionMode = 'sequential', timeoutMs = DEFAULT_TASK_TIMEOUT_MS, requestContext = {}, permissionVerified = false, externalTransmissionApproved = false } = {}) {
-    const startedAll = Date.now();
-    const controller = new AbortController();
-    taskManager.registerAbortController(task.taskId, controller);
+    const queuedTask = taskManager.updateTask(task.taskId, { status: TASK_STATUSES.QUEUED, progress: 50 });
+    emit('CORE_TASK_UPDATED', { task: queuedTask });
 
-    const running = taskManager.updateTask(task.taskId, { status: TASK_STATUSES.EXECUTING, progress: 60 });
-    emit('CORE_TASK_UPDATED', { task: running });
-
-    let responses = [];
-    const safeParallel = executionMode === 'parallel' && plan.length > 1 && plan.every(p => p.riskLevel === RISK_LEVELS.LOW);
-
-    try {
-      if (safeParallel) {
-        responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, permissionVerified, externalTransmissionApproved })));
-      } else {
-        let previousStep = null;
-        for (const step of plan) {
-          if (controller.signal.aborted) break;
-          const r = await executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, previousStep, permissionVerified, externalTransmissionApproved });
-          responses.push(r);
-          if (r.status === TASK_STATUSES.COMPLETED && r.result?.summary) {
-            previousStep = { agent: r.agentId, summary: String(r.result.summary).slice(0, 600) };
-          }
-        }
-      }
-    } finally {
-      taskManager.unregisterAbortController(task.taskId);
-    }
-
-    // Re-check if task was cancelled while running
-    const latest = taskManager.getTask(task.taskId);
-    if (latest?.status === TASK_STATUSES.CANCELLED) {
-      return { ok: true, task: latest, responses };
-    }
-
-    const anyFailed = responses.some(r => r.status === TASK_STATUSES.FAILED);
-    const allFailed = responses.length > 0 && responses.every(r => r.status === TASK_STATUSES.FAILED);
-    const handoff = responses.map(r => r.result?.handoff).find(Boolean) || null;
-    const synthesized = responses.length === 1
-      ? (responses[0].result?.summary || responses[0].error?.message || 'Completed.')
-      : responses.map(r => `**[${r.agentId.toUpperCase()} · ${r.environment}]**\n${r.result?.summary || r.error?.message || 'Completed.'}`).join('\n\n');
-
-    const finalStatus = allFailed ? TASK_STATUSES.FAILED : TASK_STATUSES.COMPLETED;
-    const finalTask = taskManager.updateTask(task.taskId, {
-      status: finalStatus,
-      progress: 100,
-      durationMs: Date.now() - startedAll,
-      response: synthesized,
-      handoff,
-      error: anyFailed ? responses.filter(r => r.error).map(r => r.error.message).join(' | ') : null,
-      subtasks: responses.map((r, i) => ({
-        agent: r.agentId,
-        action: plan[i]?.action || 'query',
-        targetResource: plan[i]?.targetResource || 'general',
-        riskLevel: plan[i]?.riskLevel || RISK_LEVELS.LOW,
-        environment: r.environment,
-        status: r.status,
-        durationMs: r.durationMs,
-        error: r.error?.message || null
-      }))
-    });
-
-    logEvent(finalStatus === TASK_STATUSES.FAILED ? 'warn' : 'info', 'task.finished', {
-      requestId: task.requestId,
+    const queueRes = await taskQueue.enqueue({
       taskId: task.taskId,
-      agentId: task.primaryAgent,
-      environment: task.executionEnvironment,
-      durationMs: finalTask.durationMs,
-      status: finalStatus
-    });
-    emit('CORE_TASK_UPDATED', { task: finalTask });
+      priority: envelope.priority || task.priority || 'NORMAL',
+      run: async () => {
+        const lock = taskManager.acquireWorkerLock(task.taskId, 'core_queue_worker');
+        if (!lock.ok) {
+          return { ok: true, task: taskManager.getTask(task.taskId), skipped: true };
+        }
 
-    return { ok: true, task: finalTask, responses, envelope };
+        const startedAll = Date.now();
+        const controller = new AbortController();
+        taskManager.registerAbortController(task.taskId, controller);
+
+        const running = taskManager.updateTask(task.taskId, { status: TASK_STATUSES.EXECUTING, progress: 60 });
+        emit('CORE_TASK_UPDATED', { task: running });
+
+        let responses = [];
+        const safeParallel = executionMode === 'parallel' && plan.length > 1 && plan.every(p => p.riskLevel === RISK_LEVELS.LOW);
+
+        try {
+          if (safeParallel) {
+            responses = await Promise.all(plan.map(step => executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, permissionVerified, externalTransmissionApproved })));
+          } else {
+            let previousStep = null;
+            for (const step of plan) {
+              if (controller.signal.aborted) break;
+              const r = await executeSubtask(step, envelope, timeoutMs, requestContext, { signal: controller.signal, previousStep, permissionVerified, externalTransmissionApproved });
+              responses.push(r);
+              if (r.status === TASK_STATUSES.COMPLETED && r.result?.summary) {
+                previousStep = { agent: r.agentId, summary: String(r.result.summary).slice(0, 600) };
+              }
+            }
+          }
+        } finally {
+          taskManager.unregisterAbortController(task.taskId);
+          taskManager.releaseWorkerLock(task.taskId, 'core_queue_worker');
+        }
+
+        // Re-check if task was cancelled while running
+        const latest = taskManager.getTask(task.taskId);
+        if (latest?.status === TASK_STATUSES.CANCELLED) {
+          return { ok: true, task: latest, responses };
+        }
+
+        const anyFailed = responses.some(r => r.status === TASK_STATUSES.FAILED);
+        const allFailed = responses.length > 0 && responses.every(r => r.status === TASK_STATUSES.FAILED);
+        const handoff = responses.map(r => r.result?.handoff).find(Boolean) || null;
+        const synthesized = responses.length === 1
+          ? (responses[0].result?.summary || responses[0].error?.message || 'Completed.')
+          : responses.map(r => `**[${r.agentId.toUpperCase()} · ${r.environment}]**\n${r.result?.summary || r.error?.message || 'Completed.'}`).join('\n\n');
+
+        const finalStatus = allFailed ? TASK_STATUSES.FAILED : TASK_STATUSES.COMPLETED;
+        const finalTask = taskManager.updateTask(task.taskId, {
+          status: finalStatus,
+          progress: 100,
+          durationMs: Date.now() - startedAll,
+          response: synthesized,
+          handoff,
+          error: anyFailed ? responses.filter(r => r.error).map(r => r.error.message).join(' | ') : null,
+          errorCode: anyFailed ? (responses.find(r => r.errorCode)?.errorCode || null) : null,
+          subtasks: responses.map((r, i) => ({
+            agent: r.agentId,
+            action: plan[i]?.action || 'query',
+            targetResource: plan[i]?.targetResource || 'general',
+            riskLevel: plan[i]?.riskLevel || RISK_LEVELS.LOW,
+            environment: r.environment,
+            status: r.status,
+            durationMs: r.durationMs,
+            error: r.error?.message || null
+          }))
+        });
+
+        logEvent(finalStatus === TASK_STATUSES.FAILED ? 'warn' : 'info', 'task.finished', {
+          requestId: task.requestId,
+          taskId: task.taskId,
+          agentId: task.primaryAgent,
+          environment: task.executionEnvironment,
+          durationMs: finalTask.durationMs,
+          status: finalStatus
+        });
+        healthMonitor.recordTaskMetric({
+          agentId: task.primaryAgent,
+          environment: task.executionEnvironment,
+          durationMs: finalTask.durationMs,
+          succeeded: finalStatus === TASK_STATUSES.COMPLETED,
+          retries: finalTask.retries || 0
+        });
+        emit('CORE_TASK_UPDATED', { task: finalTask });
+
+        return { ok: true, task: finalTask, responses, envelope };
+      }
+    });
+
+    if (queueRes?.skipped) {
+      return { ok: true, task: taskManager.getTask(task.taskId), skipped: true, reason: queueRes.reason };
+    }
+    return queueRes;
   }
 
   async function resolveApproval(approvalId, decisionPayload = {}) {
@@ -853,21 +919,22 @@ function createCoreOrchestrator(deps = {}) {
     const task = taskManager.getTask(approval.taskId);
     if (!task) return { ok: false, statusCode: 404, error: 'Linked task not found.' };
 
-    if (decision.decision === 'REJECTED') {
+    if (decision.decision === 'REJECTED' || decision.decision === 'CANCELLED') {
       const updated = taskManager.updateTask(task.taskId, {
         status: TASK_STATUSES.CANCELLED,
         progress: 100,
-        error: `Rejected by ${decisionPayload.decidedBy || 'user'}.`
+        error: `${decision.decision === 'CANCELLED' ? 'Cancelled' : 'Rejected'} by ${decisionPayload.decidedBy || 'user'}.`
       });
       emit('CORE_TASK_UPDATED', { task: updated });
-      return { ok: true, decision: 'REJECTED', approval, task: updated };
+      return { ok: true, decision: decision.decision, approval, task: updated };
     }
 
-    // APPROVED → consume approval token exactly once and execute bound action
+    // APPROVED → consume the single-use short-lived permission token exactly once
     const consumed = permissions.consumeApprovalForExecution(approvalId, {
       taskId: approval.taskId,
       action: approval.proposedAction,
-      targetResource: approval.targetResource
+      targetResource: approval.targetResource,
+      permissionToken: decision.permissionToken
     });
     if (!consumed.ok) return { ok: false, statusCode: 409, error: consumed.error };
 
@@ -904,16 +971,19 @@ function createCoreOrchestrator(deps = {}) {
     return { ok: true, decision: 'APPROVED', approval: consumed.approval, ...execRes };
   }
 
-  async function retryTask(taskId) {
+  async function retryTask(taskId, { actionChanged = false } = {}) {
     const task = taskManager.getTask(taskId);
-    const check = taskManager.canRetryTask(task);
+    const check = taskManager.canRetryTask(task, { actionChanged });
     if (!check.ok) return { ok: false, statusCode: 400, error: check.reason };
 
+    const nextRetryAt = new Date(Date.now() + check.backoffMs).toISOString();
     const retried = taskManager.updateTask(taskId, {
-      retries: (task.retries || 0) + 1,
+      retries: check.attempt,
+      nextRetryAt,
       error: null,
-      status: TASK_STATUSES.RECEIVED,
-      progress: 10
+      errorCode: null,
+      status: TASK_STATUSES.QUEUED,
+      progress: 15
     });
     const plan = classifyAndPlan(retried.userRequest, retried.primaryAgent);
     const envelope = createTaskEnvelope({
@@ -936,9 +1006,15 @@ function createCoreOrchestrator(deps = {}) {
     resolveApproval,
     retryTask,
     cancelTask: (taskId, actorId) => {
+      taskQueue.cancel(taskId);
       commManager.cancelDispatch(taskId);
       return taskManager.cancelTask(taskId, actorId);
     },
+    taskQueue,
+    healthMonitor,
+    getDetailedHealth: () => healthMonitor.checkAll(),
+    getPerformanceMetrics: () => healthMonitor.getMetrics(),
+    getQueueStatus: () => taskQueue.getStatus(),
     commManager,
     localRuntime,
     cloudRuntime,

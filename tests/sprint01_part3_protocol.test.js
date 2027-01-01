@@ -388,18 +388,22 @@ test('14. Backend restart recovers interrupted in-flight tasks without losing co
   const doneEnv = protocol.createTaskEnvelope({ destinationAgent: 'sentinel', userRequest: 'finished before crash' });
 
   const tRun = taskManager.createTask(runningEnv);
-  taskManager.updateTask(tRun.taskId, { status: protocol.TASK_STATUSES.EXECUTING });
+  taskManager.transitionTask(tRun.taskId, protocol.TASK_STATUSES.ANALYSING);
+  taskManager.transitionTask(tRun.taskId, protocol.TASK_STATUSES.EXECUTING);
 
   const tWait = taskManager.createTask(waitingEnv);
-  taskManager.updateTask(tWait.taskId, { status: protocol.TASK_STATUSES.WAITING_FOR_APPROVAL });
+  taskManager.transitionTask(tWait.taskId, protocol.TASK_STATUSES.ANALYSING);
+  taskManager.transitionTask(tWait.taskId, protocol.TASK_STATUSES.WAITING_FOR_APPROVAL);
 
   const tDone = taskManager.createTask(doneEnv);
-  taskManager.updateTask(tDone.taskId, { status: protocol.TASK_STATUSES.COMPLETED, response: 'OK' });
+  taskManager.transitionTask(tDone.taskId, protocol.TASK_STATUSES.ANALYSING);
+  taskManager.transitionTask(tDone.taskId, protocol.TASK_STATUSES.EXECUTING);
+  taskManager.transitionTask(tDone.taskId, protocol.TASK_STATUSES.COMPLETED, { patch: { response: 'OK' } });
 
   const recovery = taskManager.recoverStaleTasksOnStartup();
   assert.ok(recovery.recoveredCount >= 1);
 
-  assert.equal(taskManager.getTask(tRun.taskId).status, protocol.TASK_STATUSES.FAILED);
+  assert.equal(taskManager.getTask(tRun.taskId).status, protocol.TASK_STATUSES.INTERRUPTED);
   assert.equal(taskManager.getTask(tRun.taskId).errorCode, 'RESTART_RECOVERY');
   assert.equal(taskManager.getTask(tWait.taskId).status, protocol.TASK_STATUSES.WAITING_FOR_APPROVAL);
   assert.equal(taskManager.getTask(tDone.taskId).status, protocol.TASK_STATUSES.COMPLETED);

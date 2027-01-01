@@ -1087,6 +1087,7 @@ const coreOrchestrator = createCoreOrchestrator({
   tvController,
   phoneController,
   dbManager,
+  getWsClientCount: () => (typeof wss !== 'undefined' && wss?.clients ? wss.clients.size : 0),
   broadcastFn: (data) => {
     if (typeof broadcastToClients === 'function') broadcastToClients(data);
   }
