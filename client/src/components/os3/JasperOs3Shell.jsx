@@ -25,6 +25,7 @@ import CoreControlPanel from './CoreControlPanel';
 import IntelligenceHubPanel from './IntelligenceHubPanel';
 import AutomationCenter from '../automation/AutomationCenter';
 import SentinelCenter from '../sentinel/SentinelCenter';
+import ArgosAtlasCenter from '../argos/ArgosAtlasCenter';
 import {
   Os4JasperCoreView,
   Os4MissionControlView,
@@ -130,6 +131,7 @@ export default function JasperOs3Shell({
   const [intelPanelOpen, setIntelPanelOpen] = useState(false);
   const [autoPanelOpen, setAutoPanelOpen] = useState(false);
   const [sentinelPanelOpen, setSentinelPanelOpen] = useState(false);
+  const [argosPanelOpen, setArgosPanelOpen] = useState(false);
   const [coreHealth, setCoreHealth] = useState(null);
 
   useEffect(() => {
@@ -662,6 +664,15 @@ export default function JasperOs3Shell({
             </button>
 
             <button
+              onClick={() => setArgosPanelOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-amber-500/15 border border-white/[0.08] hover:border-amber-500/35 text-slate-200 hover:text-amber-200 text-xs font-medium cursor-pointer"
+              title="Open ARGOS ATLAS Intelligence Engine (OSINT, Cases, Evidence, Graphs, GeoJSON & Watchlists)"
+            >
+              <Globe size={13} className="text-amber-400" />
+              <span className="font-mono text-[10px]">ARGOS</span>
+            </button>
+
+            <button
               onClick={() => setSentinelPanelOpen(true)}
               className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-500/35 text-slate-200 hover:text-rose-200 text-xs font-medium cursor-pointer"
               title="Open SENTINEL Security Center (Monitoring, Threats, Sessions, RBAC, Privacy & Incidents)"
@@ -989,6 +1000,12 @@ export default function JasperOs3Shell({
       <SentinelCenter
         open={sentinelPanelOpen}
         onClose={() => setSentinelPanelOpen(false)}
+      />
+
+      {/* Sprint 05 Unified ARGOS ATLAS Intelligence Engine */}
+      <ArgosAtlasCenter
+        open={argosPanelOpen}
+        onClose={() => setArgosPanelOpen(false)}
       />
     </div>
   );

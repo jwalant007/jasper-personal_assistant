@@ -1353,6 +1353,10 @@ app.use('/api/automation', createAutomationRouter());
 const { createSentinelRouter } = require('./sentinel/sentinelRouter');
 app.use('/api/sentinel', createSentinelRouter());
 
+// Mount Sprint 05 Unified ARGOS ATLAS Router (strictly behind AuthGuard & verified req.auth)
+const { createArgosRouter } = require('./argos/argosRouter');
+app.use('/api/argos', createArgosRouter());
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------

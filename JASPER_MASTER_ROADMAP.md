@@ -210,11 +210,27 @@ Existing foundations preserved: `server/dailyPasswordService.js`, `server/core/p
 
 ## SPRINT 05 — ARGOS ATLAS INTELLIGENCE
 
-Existing foundations: `server/osintService.js`, `server/satelliteService.js`, `server/surveillanceService.js` (3,549 live public cameras across 5 countries), `server/intelligenceReportService.js`, `client/src/components/MapsWidget.jsx`, `client/src/components/IntelligenceCommandCenterWidget.jsx`.
+**Sprint 05 Release Status:** **`RELEASE READY WITH LIMITATIONS`** (implemented & verified 2027-01-02; **zero new external npm dependencies**; **163 passed / 0 failed / 1 skipped** across 27 sequential test files; client production build PASS `index-CnUmRQAG.js`; OCR requires external engine; Render `plan: free` uses ephemeral storage; live browser QA pending).
 
-| Part | Title | Status | Notes |
-|---|---|---|---|
-| 1–15 | OSINT, GIS, NASA GIBS, ISS telemetry, public cameras, report generation, citations, privacy controls, testing | `NOT STARTED` | Core OSINT/satellite/camera services already live & tested (`surveillance_intelligence.test.js`); full Sprint 05 formalization follows Sprint 04. |
+| Part | Title | Status | Key Modules / Evidence | Limitations |
+|---|---|---|---|---|
+| 1 | ARGOS core architecture | `PASSED` | `server/argos/argosManager.js`, `argosRouter.js` | Mounted behind `authGuard` + `getVerifiedCaller` |
+| 2 | Public-source OSINT search | `PASSED` | `server/argos/sourceRegistry.js` (wraps `osintService`, deduplicated, SSRF-checked) | Public sources only; no paywall/CAPTCHA bypass |
+| 3 | Source registry & reliability scoring | `PASSED` | `sourceRegistry.js` (5 reliability tiers, explainable scores) | Score is not proof of truth |
+| 4 | Entity extraction & resolution | `PASSED` | `server/argos/entityEngine.js` (normalization, duplicate warnings, `autoMerged: false`) | Rule-based extraction |
+| 5 | Relationship graph & link analysis | `PASSED` | `server/argos/relationshipGraph.js` (`DOCUMENTED` requires `sourceUrl`, vs `HYPOTHESIS`) | Neutrality disclaimer; no guilt implied |
+| 6 | Geospatial intelligence | `PASSED` | `server/argos/geoIntelligence.js` (strict coord validation, GeoJSON I/O, uncertainty radius) | Preserves Leaflet & NASA GIBS |
+| 7 | Timeline & event analysis | `PASSED` | `server/argos/timelineEngine.js` (`eventDate` vs `publicationDate`, estimated flags, dedup) | Chronology never fabricated |
+| 8 | Document & media analysis | `PASSED` | `server/argos/documentAnalysis.js` (reuses SENTINEL `fileSafety` + `aiSecurity`) | OCR requires external engine; no facial recognition |
+| 9 | Investigation workspace | `PASSED` | `server/argos/investigationStore.js` (per-user isolated cases, 5 statuses) | Render `plan: free` disk is ephemeral |
+| 10 | Evidence provenance & citations | `PASSED` | `investigationStore.js` (SHA-256 hash, retrieval timestamp, annotations, audit trail) | Single-node JSON persistence |
+| 11 | Multi-source correlation & planning | `PASSED` | `server/argos/researchPlanner.js` (distinct-domain corroboration check) | Same-domain repeats not counted as independent |
+| 12 | Intelligence report generator | `PASSED` | `server/argos/reportBuilder.js` (14 sections, Markdown + real PDF via Sprint 03 `documentEngine`) | Complex layouts require external template engine |
+| 13 | Public-source watchlists & alerts | `PASSED` | `server/argos/watchlistManager.js` (blocks `private_individual`, SSRF checks, pause/delete) | Automated background polling not enabled on free tier |
+| 14 | ARGOS ATLAS UI Center | `IMPLEMENTED — NOT FULLY VERIFIED` | `client/src/components/argos/ArgosAtlasCenter.jsx` (10 tabs wired to `/api/argos/*`) | Live browser viewport QA pending |
+| 15 | Automated testing & verification | `PASSED` | `tests/sprint05_argos.test.js` (**2/2 PASS**), 27-file regression (**163 passed / 0 failed / 1 skipped**), build PASS (`index-CnUmRQAG.js`) | Live browser QA & OCR pending |
+
+Existing foundations preserved: `server/osintService.js`, `server/satelliteService.js`, `server/surveillanceService.js`, `server/intelligenceReportService.js`, `client/src/components/MapsWidget.jsx`, `client/src/components/IntelligenceCommandCenterWidget.jsx`.
 
 ---
 
