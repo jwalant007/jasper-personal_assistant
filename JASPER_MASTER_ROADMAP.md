@@ -33,14 +33,41 @@ Production URL: `https://jasper-personal-assistant.onrender.com`
 | 2 | Central JASPER CORE orchestration | `PASSED` | Committed `9d2dd25` | `server/core/orchestrator.js`, `server/core/coreRouter.js`, `server/server.js`, `client/src/components/os3/JasperOs3Shell.jsx` | `tests/sprint01_core.test.js` (9/9), client build PASS | Legacy `/api/os3/orchestrate` retained for backward compatibility |
 | 3 | Standard agent communication protocol (v1.1) | `PASSED` | Committed `ce9b3b9` | `server/core/protocol.js`, `server/core/communicationManager.js`, `server/core/agentRegistry.js` | `tests/sprint01_part3_protocol.test.js` (12/12) | Process-ephemeral HMAC secret (multi-host would require shared env secret) |
 | 4 | Hybrid local/cloud execution engine | `PASSED` | Committed `9ce60a1` | `server/core/localRuntime.js`, `server/core/cloudRuntime.js`, `server/core/executionRouter.js` | `tests/sprint01_part4_hybrid.test.js` (4/4) | Cloud mode needs authenticated local bridge for laptop mutations; Ollama needs local daemon |
-| 5 | Central permission & approval system | `PASSED` | Local (uncommitted) | `server/core/permissionManager.js`, `server/core/protocol.js`, `client/src/components/os3/PermissionGateModal.jsx`, `CoreControlPanel.jsx` | `tests/sprint01_part5_permissions.test.js` (4/4), client build PASS | Needs Git commit & push |
-| 6 | Persistent task management system | `PASSED` | Local (uncommitted) | `server/core/taskManager.js`, `server/core/taskQueue.js`, `server/core/orchestrator.js`, `CoreControlPanel.jsx` | `tests/sprint01_part6_tasks.test.js` (5/5), client build PASS | Needs Git commit & push; JSON cap 300 tasks |
-| 7 | Logging, reliability & system health monitoring | `PASSED` | Local (uncommitted) | `server/core/logger.js`, `server/core/healthMonitor.js`, `server/core/coreRouter.js`, `CoreControlPanel.jsx` | `tests/sprint01_part7_health_logs.test.js` (3/3), full Sprint 01 suite (37/37), client build PASS | Needs Git commit & push; ephemeral Render disk resets JSONL logs on redeploy |
-| 8 | CORE security hardening & access control | `NOT STARTED` | Planned next | `server/core/coreRouter.js`, `server/core/permissionManager.js`, `tests/sprint01_part8_security.test.js` | — | Add per-endpoint rate limiting, strict owner RBAC on `/api/core/*`, payload caps, anti-CSRF/header checks, verify `/api/chat` abuse guards, verify no static exposure of `server/data/` |
-| 9 | Frontend integration & unified dashboard | `IN PROGRESS` | Partial in `CoreControlPanel.jsx` + `JasperOs3Shell.jsx` | `client/src/components/os3/*` | Client build PASS | Add unified CORE status/navigation polish (e.g., expose Runtime Preferences UI, audit viewer tab, clean mobile responsive check across all 5 tabs) |
-| 10 | Integration testing, regression testing & Sprint 01 validation | `NOT STARTED` | Pending Parts 8–9 | `tests/sprint01_*.test.js`, full `tests/*.test.js` | — | Run full repo test suite + verify live Render deployment |
+| 5 | Central permission & approval system | `PASSED` | Committed `6b5a1aa` | `server/core/permissionManager.js`, `server/core/protocol.js`, `client/src/components/os3/PermissionGateModal.jsx`, `CoreControlPanel.jsx` | `tests/sprint01_part5_permissions.test.js` (4/4), client build PASS | Owner RBAC & rate limiting on `/api/core/permissions/settings` queued in Part 8 |
+| 6 | Persistent task management system | `PASSED` | Committed `6b5a1aa` | `server/core/taskManager.js`, `server/core/taskQueue.js`, `server/core/orchestrator.js`, `CoreControlPanel.jsx` | `tests/sprint01_part6_tasks.test.js` (5/5), client build PASS | JSON cap 300 tasks; owner RBAC on cancel/retry/read queued in Part 8 |
+| 7 | Logging, reliability & system health monitoring | `PASSED` | Committed `6b5a1aa` | `server/core/logger.js`, `server/core/healthMonitor.js`, `server/core/coreRouter.js`, `CoreControlPanel.jsx` | `tests/sprint01_part7_health_logs.test.js` (3/3), full Sprint 01 suite (37/37), client build PASS | Ephemeral Render disk resets JSONL logs on redeploy; `GET /security-audit` currently hardcodes `authorized: true` (fix in Part 8) |
+| 8 | CORE security hardening & access control | `PASSED` | Local (uncommitted) | `server/core/coreRouter.js`, `server/server.js`, `.gitignore`, `server/package.json`, `tests/sprint01_part8_security.test.js` | **41/41 Sprint 01 tests PASS** (`12.57s`) | Needs Git commit & push; CSP disabled for Leaflet/NASA GIBS/camera tiles |
+| 9 | Frontend integration & unified dashboard | `IN PROGRESS` | **Next implementation task** | `client/src/components/os3/*` | Client build PASS | Add Runtime Preferences UI, Security Audit viewer tab, responsive sweep across all 5 tabs |
+| 10 | Integration testing, regression testing & Sprint 01 validation | `NOT STARTED` | Pending Parts 8–9 | `tests/*.test.js` | Partial baseline executed: **102/111 passed, 8 failed** | Fix stale 401 auth headers in `code_sandbox_security.test.js` (6) & `api_security.test.js` (2); add `--test-concurrency=1` to `package.json` `test` script |
 
-**Sprint 01 Progress:** Parts 1–4 committed & pushed (`9ce60a1`). Parts 5–7 implemented, tested (37/37 passing + Vite build green), and awaiting commit/push. Parts 8–10 remain.
+**Sprint 01 Progress:** Parts 1–7 are **COMPLETE, TESTED (37/37 passing), COMMITTED & PUSHED (`6b5a1aa`)**. Parts 8–10 remain.
+
+---
+
+## Audit Findings (Verified 2027-01-01)
+
+### Baseline Test Run (`node --test --test-concurrency=1`, 12 test files)
+- **Total:** `111` tests | **`102` passed** | **`8` failed** | Duration: `89.4s`
+- **All passing suites:** `sprint01_core`, `sprint01_part3_protocol`, `sprint01_part4_hybrid`, `sprint01_part5_permissions`, `sprint01_part6_tasks`, `sprint01_part7_health_logs`, `daily_password`, `os3_core`, `os3_contract_regression`, `os4_suite`.
+- **Pre-existing failures (8, unrelated to Sprint 01 Parts 1–7):**
+  - `tests/api_security.test.js:64` (`/api/auth/verify` passcode check)
+  - `tests/api_security.test.js:166` (`/api/code/execute` returned `401` instead of `403`)
+  - `tests/code_sandbox_security.test.js:155, 201, 265, 285, 296, 997` (all returned `401 Unauthorized` — stale test auth setup against hardened `/api/code/execute` middleware)
+
+### Security Weaknesses Identified (for Sprint 01 – Part 8)
+1. **Missing rate limiting on `POST /api/chat`** (`server/server.js:1096`) — intentionally pre-`authGuard` for remote fallback, but vulnerable to API quota drain & `core_tasks.json` flooding.
+2. **Missing rate limiting & owner-only RBAC in `server/core/coreRouter.js`** — no `checkRateLimit` on `/execute`, `/approvals/:id/decision`, `/tasks/:id/retry`, `/permissions/settings`, `/runtime/preferences`; `GET /security-audit` hardcodes `authorized: true`; non-owner authenticated users can view/mutate global settings or other users' tasks/approvals.
+3. **No `helmet`/security-headers middleware** detected in `server/server.js`.
+4. **`.gitignore` missing runtime data patterns** — `server/data/core_*.json` and `*.jsonl` are not ignored (only `server/data/blender/` is ignored).
+5. **Parallel test file race in `package.json`** — `"test": "node --test tests/*.test.js"` runs without `--test-concurrency=1`, causing Windows rename contention on shared `server/data/core_tasks.json`.
+6. **Stack mismatch vs Master Prompt Section 2** — production runs **Node.js 20 + Express + React 18/Vite** (`render.yaml`), not Python/FastAPI (`backend/` is an untouched prototype).
+
+### Prioritized Remaining Implementation Tasks (Sprint 01 Closeout)
+1. **P0 — Sprint 01 Part 8 (Exact Next Task):** Harden `server/core/coreRouter.js` (per-endpoint rate limiting, strict owner/RBAC checks on `/security-audit`, `/logs`, `/permissions/settings`, `/runtime/preferences`, `/approvals/:id/decision`, `/tasks/:id/*`, `/local-bridge/heartbeat`), add rate limiting on `POST /api/chat` in `server/server.js`, add security response headers, update `.gitignore` for `server/data/core_*.json` / `*.jsonl`, and add `tests/sprint01_part8_security.test.js`.
+2. **P1 — Fix 8 stale security test assertions & `test` script concurrency** (`tests/api_security.test.js`, `tests/code_sandbox_security.test.js`, `package.json` `--test-concurrency=1`).
+3. **P1 — Sprint 01 Part 9:** Add Runtime Preferences & Security Audit viewer tab inside `CoreControlPanel.jsx` and run mobile/desktop responsive sweep.
+4. **P2 — Sprint 01 Part 10:** Re-run full repo test suite, verify live Render deployment at `https://jasper-personal-assistant.onrender.com`, update roadmap, and formally close Sprint 01 before Sprint 02.
+5. **P2 — User-Side Infra (cannot be set by code):** Configure `NTFY_PASSWORD_TOPIC`, `NTFY_AUTH_TOKEN`, `JASPER_RECOVERY_SECRET` on Render; optional Docker VPS for `codeSandboxEngine`; optional persistent disk/PostgreSQL.
 
 ---
 

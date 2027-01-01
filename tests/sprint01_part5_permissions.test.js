@@ -173,7 +173,7 @@ test('CRITICAL risk actions NEVER auto-approve even when user disables lower ris
   // Restore safe defaults and verify HTTP endpoints
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.userId = 'jwalant'; next(); });
+  app.use((req, _res, next) => { req.auth = { verified: true, userId: 'jwalant', role: 'owner' }; next(); });
   app.use('/api/core', createCoreRouter({ orchestrator: orch }));
   const srv = http.createServer(app);
   await new Promise(r => srv.listen(0, '127.0.0.1', r));

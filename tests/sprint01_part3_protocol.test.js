@@ -300,7 +300,7 @@ test('12. Frontend response delivery (WebSocket CORE_COMM_EVENT + HTTP /api/core
   const wsEvents = [];
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.userId = 'jwalant'; next(); });
+  app.use((req, _res, next) => { req.auth = { verified: true, userId: 'jwalant', role: 'owner' }; next(); });
   app.use('/api/core', createCoreRouter({
     knowledgeEngine: { resolveUniversalQuery: async (q) => `Delivered: ${q}` },
     broadcastFn: (e) => wsEvents.push(e)

@@ -162,7 +162,7 @@ test('13-15. Agent crash recovery, history filtering, real stats, and WebSocket 
 
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.userId = 'jwalant'; next(); });
+  app.use((req, _res, next) => { req.auth = { verified: true, userId: 'jwalant', role: 'owner' }; next(); });
   app.use('/api/core', createCoreRouter({ orchestrator: orch }));
   const srv = http.createServer(app);
   await new Promise(r => srv.listen(0, '127.0.0.1', r));

@@ -61,6 +61,15 @@ venv/
 # Generated 3D assets & temporary renders
 server/data/blender/
 
+# Sensitive runtime state, task queues, approvals & audit logs
+server/data/core_*.json
+server/data/*.jsonl
+server/data/*.jsonl.*
+server/data/daily_password_state.json
+server/data/os3_*.json
+server/data/os4_*.json
+server/data/encrypted_backups/
+
 # WhatsApp Web session authentication & cache
 .wwebjs_auth/
 .wwebjs_cache/

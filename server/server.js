@@ -559,6 +559,17 @@ function getScriptPath(scriptName) {
 
 const PORT = process.env.PORT || 3001;
 const app = express();
+const helmet = require('helmet');
+
+// Part 8: Maintained HTTP security headers configured compatibly with Leaflet/NASA GIBS/WebGL/cameras
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  frameguard: { action: 'sameorigin' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  hsts: process.env.NODE_ENV === 'production' ? { maxAge: 15552000, includeSubDomains: true } : false
+}));
 
 // High-Performance Compression Middleware (Gzip & Brotli for JSON and assets)
 app.use(compression({
@@ -1095,6 +1106,9 @@ const coreOrchestrator = createCoreOrchestrator({
 
 app.post('/api/chat', async (req, res) => {
   try {
+    if (!checkRateLimit(`chat:${req.ip}`, 20, 60000)) {
+      return res.status(429).json({ detail: 'Too many chat requests. Please wait 1 minute.' });
+    }
     const {
       message,
       session_id = 'default',
@@ -1108,13 +1122,21 @@ app.post('/api/chat', async (req, res) => {
     if (!message || !String(message).trim()) {
       return res.status(400).json({ detail: 'Empty directive.' });
     }
+    if (String(message).length > 16000) {
+      return res.status(413).json({ detail: 'Directive exceeds maximum length (16000 chars).' });
+    }
+
+    // Derive owner strictly from verified token if supplied; never trust client body userId
+    const chatToken = req.headers['x-jasper-token'] || req.headers['authorization']?.replace(/^Bearer\s+/i, '');
+    const isVerifiedChatOwner = Boolean(JASPER_AUTH_SECRET && chatToken === JASPER_AUTH_SECRET);
+    const verifiedChatOwnerId = isVerifiedChatOwner ? (dbManager.getActiveUserId() || 'jwalant') : 'guest_public';
 
     const result = await coreOrchestrator.submit({
       message,
       manualAgent: manual_agent,
       executionMode: execution_mode,
       idempotencyKey: idempotency_key,
-      ownerId: req.userId || 'owner',
+      ownerId: verifiedChatOwnerId,
       requestContext: {
         sessionId: session_id,
         timezone: timezone || req.headers['x-timezone'] || 'Asia/Kolkata',
@@ -1294,15 +1316,20 @@ app.use((req, res, next) => {
                       req.query.token;
 
   if (JASPER_AUTH_SECRET && clientToken === JASPER_AUTH_SECRET) {
+    const verifiedOwner = dbManager.getActiveUserId() || 'jwalant';
+    req.auth = { verified: true, userId: verifiedOwner, role: 'owner' };
     return next();
   }
 
   // Local loopback grace ONLY allowed in non-production development without STRICT_AUTH
   const isLoopback = req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
   if (isLoopback && !process.env.STRICT_AUTH && !isProductionEnv) {
+    const devOwner = dbManager.getActiveUserId() || 'jwalant';
+    req.auth = { verified: true, userId: devOwner, role: 'owner', devLoopback: true };
     return next();
   }
 
+  req.auth = { verified: false, userId: null, role: 'anonymous' };
   console.warn(`[Security Alert] Blocked unauthenticated request to ${req.method} ${req.path} from IP ${req.ip}`);
   return res.status(401).json({
     error: 'Access Denied: Protected JASPER API endpoint. Valid x-jasper-token required.',
@@ -1311,7 +1338,12 @@ app.use((req, res, next) => {
 });
 
 // Multi-User Context Extraction Middleware
+// Legacy widgets may read req.userId, but /api/core strictly derives identity from verified req.auth only.
 app.use((req, res, next) => {
+  if (req.auth?.verified && req.auth.userId) {
+    req.userId = req.auth.userId;
+    return next();
+  }
   const headerUser = req.headers['x-user-id'];
   const queryUser = req.query.userId;
   const bodyUser = req.body && typeof req.body === 'object' ? req.body.userId : null;

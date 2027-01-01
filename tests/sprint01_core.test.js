@@ -205,7 +205,7 @@ test('Permission manager binds approvals strictly to task/action/resource and bl
 test('Express /api/core router endpoints work end-to-end', async () => {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.userId = 'jwalant'; next(); });
+  app.use((req, _res, next) => { req.auth = { verified: true, userId: 'jwalant', role: 'owner' }; next(); });
   app.use('/api/core', createCoreRouter({
     knowledgeEngine: { resolveUniversalQuery: async (q) => `HTTP OK: ${q}` }
   }));

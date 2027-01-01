@@ -189,7 +189,7 @@ test('End-to-end Orchestrator + /api/core/runtime/* gates HYBRID private doc and
   // 4. Verify HTTP /api/core/runtime/* endpoints
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.userId = 'jwalant'; next(); });
+  app.use((req, _res, next) => { req.auth = { verified: true, userId: 'jwalant', role: 'owner' }; next(); });
   app.use('/api/core', createCoreRouter({ orchestrator: orch }));
 
   const srv = http.createServer(app);
