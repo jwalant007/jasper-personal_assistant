@@ -68,6 +68,8 @@ server/data/automation_*.json
 server/data/automation_backups/
 server/data/automation_screenshots/
 server/data/intelligence_reports/
+server/data/sentinel_*.json
+server/data/sentinel_quarantine/
 server/data/*.jsonl
 server/data/*.jsonl.*
 server/data/daily_password_state.json

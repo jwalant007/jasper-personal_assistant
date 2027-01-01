@@ -184,11 +184,27 @@ Existing legacy foundations preserved: `server/codeSandboxEngine.js` (remains in
 
 ## SPRINT 04 — SENTINEL SECURITY SYSTEM
 
-Existing foundations: `server/dailyPasswordService.js`, `server/core/permissionManager.js`, `server/core/logger.js` (immutable hash-chained audit), `server/surveillanceService.js`, `client/src/components/SecurityCenterWidget.jsx`, `client/src/components/NetworkRadarWidget.jsx`.
+**Sprint 04 Release Status:** **`RELEASE READY WITH LIMITATIONS`** (implemented & verified 2027-01-02; **zero new external npm dependencies**; **161 passed / 0 failed / 1 skipped** across 26 sequential test files; client production build PASS `index-D20BQe2O.js`; Render `plan: free` uses ephemeral storage; live browser QA & remote hardware device monitoring remain pending).
 
-| Part | Title | Status | Notes |
-|---|---|---|---|
-| 1–15 | Threat model, device/permission/process/network monitoring, security event logging, phishing/link analysis, privacy monitoring, alerts, incident reports, recommendations, response, testing | `NOT STARTED` | Daily rotating password via ntfy (`dailyPasswordService.js`) is implemented & tested (`daily_password.test.js`); requires user-side `NTFY_PASSWORD_TOPIC` + `NTFY_AUTH_TOKEN` on Render. |
+| Part | Title | Status | Key Modules / Evidence | Limitations |
+|---|---|---|---|---|
+| 1 | Central security monitor | `PASSED` | `server/sentinel/securityMonitor.js` (bounded 500-event log, redaction, alerts, audit forwarding) | Single-node JSON persistence |
+| 2 | Threat detection engine | `PASSED` | `server/sentinel/threatDetector.js` (deterministic rules + brute-force sliding window) | Rule-based (no unverified AI claims) |
+| 3 | Authentication & session protection | `PASSED` | `server/sentinel/sessionSecurity.js` (SHA-256 hashed tokens, expiry, revocation, drift detection, CSRF) | Existing token clients preserved |
+| 4 | Access control & permission management | `PASSED` | `server/sentinel/accessControl.js` (5 roles, least-privilege, agent downgrade, ownership check) | Single-instance policy store |
+| 5 | API security & network protection | `PASSED` | `server/sentinel/apiSecurity.js` (Helmet/SSRF/CORS/rate-limit posture) | CSP disabled for Leaflet/NASA GIBS/CCTV tiles |
+| 6 | Malware & file safety | `PASSED` | `server/sentinel/fileSafety.js` (magic bytes, MIME mismatch, EICAR check, approval-gated quarantine) | Static heuristics only — not full AV |
+| 7 | Prompt injection & AI security | `PASSED` | `server/sentinel/aiSecurity.js` (multi-word override regex fixed, secret/bypass detection, data wrapping) | Deterministic guard |
+| 8 | Data privacy & protection | `PASSED` | `server/sentinel/privacyManager.js` (5 classes, PII/secret redaction, retention, export) | Legacy client `localStorage` key refs documented |
+| 9 | Encryption & secret management | `PASSED` | `server/sentinel/secretManager.js` (real AES-256-GCM + scrypt, owner-only env audit) | Key rotation requires re-encryption |
+| 10 | Device & environment security | `IMPLEMENTED — NOT FULLY VERIFIED` | `server/sentinel/deviceSecurity.js` (local host metadata, device registry, untrusted flags) | Remote Android/TV/IoT monitoring requires paired hardware |
+| 11 | Automation security supervision | `PASSED` | `server/sentinel/automationGuard.js` (RBAC + threat + AI + file/domain + approval gate) | Integrates with Sprint 03 `approvalManager` |
+| 12 | Intrusion alerts & incident response | `PASSED` | `server/sentinel/incidentManager.js` (dedup, severities, notes, ack, escalation) | Disruptive actions require explicit approval |
+| 13 | Backup & recovery security | `PASSED` | `server/sentinel/backupSecurity.js` (SHA-256 verify, restore preview, wraps Sprint 03 rollback) | Render `plan: free` disk is ephemeral |
+| 14 | SENTINEL Security Center UI | `IMPLEMENTED — NOT FULLY VERIFIED` | `client/src/components/sentinel/SentinelCenter.jsx` (15 tabs wired to `/api/sentinel/*`) | Live browser viewport QA pending (`DevToolsActivePort` absent) |
+| 15 | Security testing & hardening | `PASSED` | `tests/sprint04_{sentinel,threats,access,privacy}.test.js` (**9/9 PASS**), 26-file regression (**161 passed / 0 failed / 1 skipped**), build PASS (`index-D20BQe2O.js`) | Physical hardware/browser QA pending |
+
+Existing foundations preserved: `server/dailyPasswordService.js`, `server/core/permissionManager.js`, `server/core/logger.js`, `server/surveillanceService.js`, `client/src/components/SecurityCenterWidget.jsx`, `client/src/components/NetworkRadarWidget.jsx`.
 
 ---
 

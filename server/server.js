@@ -1349,6 +1349,10 @@ const automationMonitor = require('./automation/taskMonitor');
 automationMonitor.recoverInterruptedTasks();
 app.use('/api/automation', createAutomationRouter());
 
+// Mount Sprint 04 Unified SENTINEL Security Router (strictly behind AuthGuard & verified req.auth)
+const { createSentinelRouter } = require('./sentinel/sentinelRouter');
+app.use('/api/sentinel', createSentinelRouter());
+
 // -------------------------------------------------------------
 // MULTI-USER IDENTITY & ACCOUNT MANAGEMENT ENDPOINTS
 // -------------------------------------------------------------
