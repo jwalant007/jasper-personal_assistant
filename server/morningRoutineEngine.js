@@ -21,8 +21,9 @@ const CONFIG_FILE = path.join(__dirname, 'data', 'morning_routine_config.json');
 
 const DEFAULT_CONFIG = {
   enabled: true,
-  time: '07:30', // HH:MM in 24hr format
-  days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+  time: '07:00', // HH:MM in 24hr format (in configured timezone)
+  timezone: 'Asia/Kolkata',
+  days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   channels: {
     phoneAdb: true,     // Method 1: Wake screen, unmute, speakerphone via ADB
     inAppVoip: true,    // Method 2: High-tech incoming call screen with two-way voice
@@ -40,6 +41,72 @@ const DEFAULT_CONFIG = {
   lastTriggeredDate: null,
   activeCallSession: null
 };
+
+function getClockInTimezone(date, timeZone = 'Asia/Kolkata') {
+  let tz = timeZone || 'Asia/Kolkata';
+  try { Intl.DateTimeFormat(undefined, { timeZone: tz }); } catch { tz = 'Asia/Kolkata'; }
+  const parts = {};
+  const dtf = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    weekday: 'short',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+  for (const p of dtf.formatToParts(date)) parts[p.type] = p.value;
+  const hourNum = parts.hour === '24' ? 0 : Number(parts.hour);
+  return {
+    timeZone: tz,
+    hour: hourNum,
+    minute: Number(parts.minute),
+    timeStr: `${String(hourNum).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`,
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    weekday: (parts.weekday || '').slice(0, 3),
+    displayDate: date.toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+    displayTime: date.toLocaleTimeString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: true })
+  };
+}
+
+function describeWmoCode(code) {
+  if (code === 0) return 'clear skies';
+  if (code <= 3) return 'partly cloudy';
+  if (code === 45 || code === 48) return 'foggy';
+  if (code >= 51 && code <= 67) return 'rain/drizzle';
+  if (code >= 71 && code <= 77) return 'snow';
+  if (code >= 80 && code <= 82) return 'rain showers';
+  if (code >= 95) return 'thunderstorms';
+  return 'variable skies';
+}
+
+async function fetchLiveWeatherSummary(lat = 18.922, lon = 72.834, city = 'Mumbai') {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'JASPER-MorningBriefing/1.0' },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const cur = data?.current;
+    const daily = data?.daily;
+    if (!cur || cur.temperature_2m === undefined) return null;
+    const temp = Math.round(cur.temperature_2m);
+    const cond = describeWmoCode(cur.weather_code ?? 0);
+    const hi = daily?.temperature_2m_max?.[0];
+    const lo = daily?.temperature_2m_min?.[0];
+    const rainPct = daily?.precipitation_probability_max?.[0];
+    let text = `Weather in ${city}: ${temp}°C, ${cond}`;
+    if (hi !== undefined && lo !== undefined) text += ` (H ${Math.round(hi)}° / L ${Math.round(lo)}°)`;
+    if (rainPct !== undefined && rainPct > 0) text += `, ${rainPct}% rain chance`;
+    text += '.';
+    return { text, shortLabel: `${temp}°C ${cond}` };
+  } catch {
+    return null;
+  }
+}
 
 class MorningRoutineEngine {
   constructor() {
@@ -94,51 +161,69 @@ class MorningRoutineEngine {
   async compileMorningBriefing(userId = 'jwalant') {
     const cfg = this.getConfig();
     const now = new Date();
-    const todayStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-    const timeGreeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 17 ? 'Good afternoon' : 'Good evening';
+    const clock = getClockInTimezone(now, cfg.timezone || 'Asia/Kolkata');
+    const timeGreeting = clock.hour < 12 ? 'Good morning' : clock.hour < 17 ? 'Good afternoon' : 'Good evening';
 
-    let briefingParts = [`${timeGreeting}, Jwalant. It is ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on ${todayStr}.`];
+    const briefingParts = [`${timeGreeting}, Jwalant. It is ${clock.displayTime} on ${clock.displayDate}.`];
+    let weatherLabel = 'Unavailable';
 
-    // 1. Weather Radar
+    // 1. Live Weather Radar (Open-Meteo — never fabricated)
     if (cfg.contentPreferences.includeWeather) {
       try {
         const sentinelStatus = weatherSentinel.getSentinelStatus();
         const city = sentinelStatus.cityName || 'Mumbai';
-        briefingParts.push(`Current weather in ${city} is 28°C with clear skies and zero severe weather hazards.`);
+        const lat = Number.isFinite(Number(sentinelStatus.lastLat)) ? Number(sentinelStatus.lastLat) : 18.922;
+        const lon = Number.isFinite(Number(sentinelStatus.lastLon)) ? Number(sentinelStatus.lastLon) : 72.834;
+        const live = await fetchLiveWeatherSummary(lat, lon, city);
+        if (live) {
+          briefingParts.push(live.text);
+          weatherLabel = live.shortLabel;
+        } else {
+          briefingParts.push(`Live weather for ${city} is currently unavailable.`);
+        }
       } catch (_) {}
     }
 
     // 2. Calendar & Meeting Buffer
+    let meetingsCount = 0;
     if (cfg.contentPreferences.includeCalendar) {
       try {
-        const meetingsList = meetingEngine.getMeetings();
-        if (meetingsList && meetingsList.length > 0) {
+        const meetingsList = meetingEngine.getMeetings() || [];
+        meetingsCount = meetingsList.length;
+        if (meetingsList.length > 0) {
           const firstMeeting = meetingsList[0];
-          briefingParts.push(`Your first appointment is "${firstMeeting.title}" with ${firstMeeting.clientName || 'the team'} at ${firstMeeting.time || '10:00 AM'}. You have an ample morning preparation buffer.`);
+          briefingParts.push(`First meeting: "${firstMeeting.title}" with ${firstMeeting.clientName || 'your team'} at ${firstMeeting.time || 'TBD'}.`);
         } else {
-          briefingParts.push(`Your schedule is currently clear with no conflicting morning meetings.`);
+          briefingParts.push(`No meetings scheduled for this morning.`);
         }
       } catch (_) {}
     }
 
     // 3. Priority Tasks & Reminders
+    let tasksPending = 0;
     if (cfg.contentPreferences.includeTasks) {
       try {
         const tasks = database.getTasks(userId) || [];
         const pendingTasks = tasks.filter(t => !t.completed);
+        tasksPending = pendingTasks.length;
         if (pendingTasks.length > 0) {
-          const topTask = pendingTasks[0];
-          briefingParts.push(`You have ${pendingTasks.length} pending tasks for today. Priority item: "${topTask.text || topTask.title}".`);
+          const topList = pendingTasks.slice(0, 3).map(t => t.text || t.title).filter(Boolean).join('; ');
+          briefingParts.push(`Tasks (${pendingTasks.length} pending): ${topList}.`);
+        } else {
+          briefingParts.push(`All tasks are caught up.`);
         }
       } catch (_) {}
     }
 
     // 4. Guardian Budget & Daily Safe Burn
+    let safeDailySpend = null;
     if (cfg.contentPreferences.includeBudget) {
       try {
         const report = financialEngine.getFinancialReport(userId);
-        const safeSpend = report.safeWeeklySpend ? Math.round(report.safeWeeklySpend / 7) : 285;
-        briefingParts.push(`Your Guardian Budget reports healthy cash flow with a recommended safe daily allowance of ₹${safeSpend}.`);
+        if (report?.safeWeeklySpend) {
+          safeDailySpend = Math.round(report.safeWeeklySpend / 7);
+          briefingParts.push(`Safe daily budget: ₹${safeDailySpend}.`);
+        }
       } catch (_) {}
     }
 
@@ -148,23 +233,25 @@ class MorningRoutineEngine {
         const unread = await phoneController.notifications().catch(() => []);
         if (Array.isArray(unread) && unread.length > 0) {
           const topMsg = unread[0];
-          briefingParts.push(`Overnight message alert: ${topMsg.title || 'Priority Contact'} sent: "${topMsg.text?.slice(0, 60) || 'Update'}".`);
+          briefingParts.push(`Overnight alert: ${topMsg.title || 'Priority Contact'} — "${topMsg.text?.slice(0, 60) || 'Update'}".`);
         }
       } catch (_) {}
     }
 
-    briefingParts.push(`All systems are synchronized. Would you like me to adjust any meetings or dispatch a reply?`);
+    briefingParts.push(`All systems ready. Have a productive day, Sir.`);
 
-    const fullText = briefingParts.join(' ');
+    const fullText = briefingParts.join('\n');
     return {
       text: fullText,
       timestamp: now.toISOString(),
       summaryItems: {
-        date: todayStr,
-        weather: '28°C Clear',
-        meetingsCount: (meetingEngine.getMeetings() || []).length,
-        tasksPending: (database.getTasks(userId) || []).filter(t => !t.completed).length,
-        safeDailySpend: 285
+        date: clock.displayDate,
+        time: clock.displayTime,
+        timezone: clock.timeZone,
+        weather: weatherLabel,
+        meetingsCount,
+        tasksPending,
+        safeDailySpend
       }
     };
   }
@@ -192,7 +279,8 @@ class MorningRoutineEngine {
       briefing: briefing.text,
       startedAt: Date.now()
     };
-    this.saveConfig({ activeCallSession: cfg.activeCallSession, lastTriggeredDate: new Date().toISOString().split('T')[0] });
+    const clock = getClockInTimezone(new Date(), cfg.timezone || 'Asia/Kolkata');
+    this.saveConfig({ activeCallSession: cfg.activeCallSession, lastTriggeredDate: clock.dateKey });
 
     // -------------------------------------------------------------
     // METHOD 1: Connected Android Phone ADB Hardware Wake & Sound
@@ -222,10 +310,10 @@ class MorningRoutineEngine {
         const topic = cfg.ntfyTopic || 'jasper-jwalant-alerts';
         const pushOk = await weatherSentinel.sendPushToPhone({
           topic,
-          title: '☀️ J.A.S.P.E.R. Morning Wake-Up Call',
-          message: `Wake up, Sir! Today's day plan is ready. Tap to answer your morning briefing.`,
+          title: '☀️ Good Morning — J.A.S.P.E.R. Daily Briefing',
+          message: briefing.text,
           priority: 'urgent', // Priority 5: Bypasses Android DND, sounds siren
-          tags: ['sunrise', 'bell', 'phone']
+          tags: ['sunrise', 'bell', 'memo']
         });
         results.channelsDispatched.ntfyPush = { success: pushOk, topic };
       } catch (e) {
@@ -316,22 +404,16 @@ class MorningRoutineEngine {
         if (!cfg.enabled || !cfg.time) return;
 
         const now = new Date();
-        const currentHours = String(now.getHours()).padStart(2, '0');
-        const currentMins = String(now.getMinutes()).padStart(2, '0');
-        const currentTimeStr = `${currentHours}:${currentMins}`;
+        const clock = getClockInTimezone(now, cfg.timezone || 'Asia/Kolkata');
 
-        const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        const currentDay = dayNames[now.getDay()];
+        // Check if today is an active day in configured timezone
+        if (!Array.isArray(cfg.days) || !cfg.days.includes(clock.weekday)) return;
 
-        // Check if today is an active day
-        if (!cfg.days.includes(currentDay)) return;
-
-        // Check if current minute matches scheduled time
-        if (currentTimeStr === cfg.time) {
-          const todayDateStr = now.toISOString().split('T')[0];
+        // Check if current minute matches scheduled time in configured timezone
+        if (clock.timeStr === cfg.time) {
           // Ensure it only fires once per day
-          if (cfg.lastTriggeredDate !== todayDateStr) {
-            console.log(`[MorningRoutineDaemon] ⏰ Scheduled wake-up time ${currentTimeStr} matched! Firing Hybrid Routine...`);
+          if (cfg.lastTriggeredDate !== clock.dateKey) {
+            console.log(`[MorningRoutineDaemon] ⏰ Scheduled wake-up time ${clock.timeStr} (${clock.timeZone}) matched! Firing Morning Briefing...`);
             await this.triggerWakeUpSequence(false);
           }
         }

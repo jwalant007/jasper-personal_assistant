@@ -1,12 +1,15 @@
 {
   "enabled": true,
-  "time": "07:45",
+  "time": "07:00",
+  "timezone": "Asia/Kolkata",
   "days": [
     "Mon",
     "Tue",
     "Wed",
     "Thu",
-    "Fri"
+    "Fri",
+    "Sat",
+    "Sun"
   ],
   "channels": {
     "phoneAdb": true,
