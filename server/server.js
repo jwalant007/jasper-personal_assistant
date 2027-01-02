@@ -2522,37 +2522,67 @@ app.post('/api/system/translate', async (req, res) => {
     let translatedText = '';
     let detectedLang = sourceLang;
 
-    // Helper fetch using global fetch or https module
+    // Helper fetch using global fetch or https module (checks HTTP status & content-type before JSON.parse)
     const httpFetch = async (url) => {
       if (typeof fetch === 'function') {
-        const response = await fetch(url);
-        return await response.json();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6000);
+        try {
+          const response = await fetch(url, {
+            signal: controller.signal,
+            headers: { 'Accept': 'application/json', 'User-Agent': 'JASPER-Assistant/1.0' }
+          });
+          const contentType = String(response.headers.get('content-type') || '');
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status} ${response.statusText || ''}`.trim());
+          }
+          const raw = await response.text();
+          if (!contentType.includes('json') && raw.trimStart().startsWith('<')) {
+            throw new Error(`Non-JSON HTML response (HTTP ${response.status})`);
+          }
+          return JSON.parse(raw);
+        } finally {
+          clearTimeout(timer);
+        }
       } else {
         const https = require('https');
         return new Promise((resolve, reject) => {
-          https.get(url, (resp) => {
+          const req = https.get(url, { headers: { 'Accept': 'application/json', 'User-Agent': 'JASPER-Assistant/1.0' } }, (resp) => {
             let data = '';
             resp.on('data', (chunk) => { data += chunk; });
             resp.on('end', () => {
+              if (resp.statusCode < 200 || resp.statusCode >= 300) {
+                return reject(new Error(`HTTP ${resp.statusCode}`));
+              }
+              if (data.trimStart().startsWith('<')) {
+                return reject(new Error(`Non-JSON HTML response (HTTP ${resp.statusCode})`));
+              }
               try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
             });
-          }).on('error', reject);
+          });
+          req.on('error', reject);
+          req.setTimeout(6000, () => { req.destroy(new Error('Request timeout')); });
         });
       }
     };
 
-    // Primary: Google Translate GTX endpoint
-    try {
-      const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(cleanText)}`;
-      const gRes = await httpFetch(gUrl);
-      if (Array.isArray(gRes) && gRes[0] && Array.isArray(gRes[0])) {
-        translatedText = gRes[0].map(part => part && part[0] ? part[0] : '').join(' ');
-        if (gRes[2]) {
-          detectedLang = gRes[2];
+    // Primary: Google Translate GTX endpoint (skip briefly if recently blocked/rate-limited)
+    if (!globalThis.__jasperGtxCooldownUntil || Date.now() > globalThis.__jasperGtxCooldownUntil) {
+      try {
+        const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(cleanText)}`;
+        const gRes = await httpFetch(gUrl);
+        if (Array.isArray(gRes) && gRes[0] && Array.isArray(gRes[0])) {
+          translatedText = gRes[0].map(part => part && part[0] ? part[0] : '').join(' ');
+          if (gRes[2]) {
+            detectedLang = gRes[2];
+          }
         }
+      } catch (e1) {
+        if (/HTTP (403|429)|Non-JSON HTML/.test(String(e1.message || ''))) {
+          globalThis.__jasperGtxCooldownUntil = Date.now() + 5 * 60 * 1000;
+        }
+        console.warn('[Translate API] Primary engine unavailable (using MyMemory fallback):', e1.message);
       }
-    } catch (e1) {
-      console.warn('[Translate API] Primary engine failed, trying MyMemory fallback:', e1.message);
     }
 
     // Fallback: MyMemory Translate
