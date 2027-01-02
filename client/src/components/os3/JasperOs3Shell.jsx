@@ -1016,6 +1016,10 @@ export default function JasperOs3Shell({
           <CoreControlPanel
             open={corePanelOpen}
             onClose={() => setCorePanelOpen(false)}
+            onReauthenticate={() => {
+              setCorePanelOpen(false);
+              if (typeof onLockSystem === 'function') onLockSystem();
+            }}
           />
         </Suspense>
       )}

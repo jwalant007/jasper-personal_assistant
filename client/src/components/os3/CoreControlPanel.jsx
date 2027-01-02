@@ -25,7 +25,7 @@ const RISK_STYLE = {
   CRITICAL: 'bg-red-600/25 text-red-100 border-red-500/60'
 };
 
-export default function CoreControlPanel({ open, onClose }) {
+export default function CoreControlPanel({ open, onClose, onReauthenticate }) {
   const [tab, setTab] = useState('overview'); // overview | approvals | tasks | runtime | health | agents | audit | logs
   const [health, setHealth] = useState(null);
   const [agents, setAgents] = useState([]);
@@ -295,7 +295,17 @@ export default function CoreControlPanel({ open, onClose }) {
             {error && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
                 <span className="flex items-center gap-2"><AlertTriangle size={13} /> {error}</span>
-                <button onClick={() => setError('')} className="cursor-pointer">✕</button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {authExpired && typeof onReauthenticate === 'function' && (
+                    <button
+                      onClick={onReauthenticate}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 font-medium cursor-pointer"
+                    >
+                      Sign in
+                    </button>
+                  )}
+                  <button onClick={() => setError('')} className="cursor-pointer">✕</button>
+                </div>
               </div>
             )}
             {notice && (

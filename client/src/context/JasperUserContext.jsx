@@ -206,6 +206,7 @@ export function JasperUserProvider({ children }) {
   const logout = useCallback(() => {
     setIsAuthenticated(false);
     localStorage.removeItem('jasper_is_authenticated');
+    localStorage.removeItem('jasper_auth_token');
   }, []);
 
   const value = {

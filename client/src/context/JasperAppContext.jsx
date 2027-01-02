@@ -27,8 +27,38 @@ export function JasperAppProvider({ children }) {
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [showAudioPage, setShowAudioPage] = useState(false);
 
-  // Security & Lock State (Always locked upon fresh visit or page refresh as requested)
-  const [isLocked, setIsLocked] = useState(true);
+  // Security & Lock State — keep unlocked across refreshes ONLY when a real server token is present
+  const [isLocked, setIsLocked] = useState(() => {
+    try {
+      const authed = localStorage.getItem('jasper_is_authenticated') === 'true';
+      const tok = (localStorage.getItem('jasper_auth_token') || '').trim();
+      return !(authed && tok && tok !== 'jasper');
+    } catch {
+      return true;
+    }
+  });
+
+  // Validate saved token against backend once on mount (only lock on explicit 401, never on network/cold-start errors)
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      const authed = localStorage.getItem('jasper_is_authenticated') === 'true';
+      const tok = (localStorage.getItem('jasper_auth_token') || '').trim();
+      if (!authed || !tok || tok === 'jasper') return;
+      fetch('/api/core/health')
+        .then((res) => {
+          if (!cancelled && res.status === 401) {
+            try {
+              localStorage.removeItem('jasper_is_authenticated');
+              localStorage.removeItem('jasper_auth_token');
+            } catch {}
+            setIsLocked(true);
+          }
+        })
+        .catch(() => {});
+    } catch {}
+    return () => { cancelled = true; };
+  }, []);
   const [biometricMode, setBiometricMode] = useState('idle'); // idle | face_scan | voice_scan | success | failed | face_enroll
   const [lastScanMode, setLastScanMode] = useState(null);
   const [scanStatusText, setScanStatusText] = useState('');
