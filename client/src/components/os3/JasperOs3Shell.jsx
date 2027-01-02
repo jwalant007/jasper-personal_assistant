@@ -667,6 +667,17 @@ export default function JasperOs3Shell({
               <Mic size={14} />
             </button>
 
+            {typeof onToggleClassicDesktop === 'function' && (
+              <button
+                onClick={onToggleClassicDesktop}
+                className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-violet-500/15 border border-white/[0.08] hover:border-violet-500/35 text-slate-200 hover:text-violet-200 text-xs font-medium cursor-pointer"
+                title="Switch to Spatial Desktop (Air Gestures: Close All Apps, Scroll Up/Down, Tao Shield & Point-to-Click)"
+              >
+                <Sparkles size={13} className="text-violet-400" />
+                <span className="font-mono text-[10px]">GESTURES</span>
+              </button>
+            )}
+
             <button
               onClick={() => setPersonalPanelOpen(true)}
               className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-indigo-500/15 border border-white/[0.08] hover:border-indigo-500/35 text-slate-200 hover:text-indigo-200 text-xs font-medium cursor-pointer"
